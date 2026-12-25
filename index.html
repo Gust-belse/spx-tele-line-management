@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPX – TELE LINE MANAGEMENT V2.0</title>
+  <meta name="description" content="SPX – TELE LINE MANAGEMENT V2.0 | Developed by Phan Thành Đạt" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="gfx-full">
+  <!-- MÀN HÌNH XÁC THỰC TRƯỚC KHI TRUY CẬP DỮ LIỆU NHÂN VIÊN -->
+  <div id="authGate" class="auth-gate">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <span class="pulse-dot"></span>
+        <div>
+          <h1>SPX – TELE LINE MANAGEMENT V2.0</h1>
+          <p>Trung tâm điều hành băng chuyền Tele Line → CBS</p>
+        </div>
+      </div>
+
+      <div class="auth-notice">
+        Hệ thống yêu cầu xác thực trước khi truy cập dữ liệu nhân sự. Không lưu mật khẩu hay dữ liệu nhân viên trong mã nguồn GitHub.
+      </div>
+
+      <form id="authForm" class="auth-form">
+        <label>
+          <span>Google Apps Script API URL (/exec)</span>
+          <input type="url" id="authApiUrl" required placeholder="https://script.google.com/macros/s/.../exec" />
+        </label>
+        <label>
+          <span>Email / Tài khoản vận hành</span>
+          <input type="text" id="authUser" required placeholder="vd: ten.nguoidung@spx.vn" />
+        </label>
+        <label>
+          <span>Mã truy cập (Access Token / PIN xác thực tại API)</span>
+          <input type="password" id="authToken" placeholder="Nhập mã xác thực do MAN cấp" autocomplete="current-password" />
+        </label>
+        <div class="auth-actions">
+          <button type="submit" id="btnLogin" class="btn btn-cyan full-w">Xác thực & Kết nối hệ thống</button>
+        </div>
+        <div id="authError" class="inline-alert err hidden"></div>
+      </form>
+
+      <div class="auth-footer" data-copyright-lock="true">
+        <div>SPX – TELE LINE MANAGEMENT V2.0</div>
+        <div>Developed by Phan Thành Đạt</div>
+        <div>© 2026 Phan Thành Đạt. All rights reserved.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ỨNG DỤNG CHÍNH (CHỈ HIỂN THỊ SAU KHI XÁC THỰC THÀNH CÔNG) -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- THANH ĐIỀU HÀNH TRÊN CÙNG -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">SPX V2.0</div>
+        <div>
+          <h1>SPX – TELE LINE MANAGEMENT V2.0</h1>
+          <div class="sub-status">
+            <span id="apiConnBadge" class="conn-badge ok">● API Online</span>
+            <span id="roleBadge" class="role-badge">Viewer</span>
+            <span id="lastSyncText">Chưa đồng bộ</span>
+            <span id="dirtyBadge" class="dirty-badge hidden">● Có thay đổi chưa lưu</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <select id="gfxModeSelect" title="Chế độ đồ họa 3D">
+          <option value="full">Đồ họa: 3D Đầy đủ</option>
+          <option value="reduced">Đồ họa: Giảm hiệu ứng</option>
+          <option value="off">Đồ họa: Tắt chuyển động</option>
+        </select>
+        <button id="btnRefreshAll" class="btn btn-ghost">↻ Làm mới</button>
+        <button id="btnSaveAllStaff" class="btn btn-cyan admin-only">💾 Lưu dữ liệu nhân viên</button>
+        <button id="btnLogout" class="btn btn-danger-outline">Đăng xuất</button>
+      </div>
+    </header>
+
+    <!-- CẢNH BÁO SAI LỆCH DATABASE / MẤT KẾT NỐI / BẢN QUYỀN -->
+    <div id="systemBannerStack" class="banner-stack"></div>
+
+    <!-- THANH ĐIỀU HƯỚNG MODULE -->
+    <nav class="main-nav" role="tablist">
+      <button class="nav-btn active" data-view="floor">🏭 Sơ đồ 40 Tele (3D)</button>
+      <button class="nav-btn" data-view="dashboard">📊 Dashboard</button>
+      <button class="nav-btn" data-view="staff">👥 Data Staff</button>
+      <button class="nav-btn" data-view="history">🕒 Lịch sử nhân sự</button>
+      <button class="nav-btn" data-view="report">📋 Daily Report & Chốt ca</button>
+      <button class="nav-btn" data-view="about">ℹ️ Giới thiệu & Bàn giao</button>
+    </nav>
+
+    <div id="toastBox" class="toast-box"></div>
+
+    <!-- NỘI DUNG CHÍNH -->
+    <main class="main-content">
+      <!-- VIEW 1: SƠ ĐỒ 40 TELE 3D + BẢNG THỐNG KÊ ĐỘI BÊN PHẢI -->
+      <section id="view-floor" class="view-panel active">
+        <div class="floor-toolbar">
+          <div class="toolbar-left">
+            <input type="text" id="floorSearch" placeholder="🔍 Tìm Ops ID, Họ tên hoặc Mã Tele..." />
+            <select id="floorShiftFilter"><option value="Tất cả">Tất cả ca</option></select>
+            <select id="floorTeamFilter"><option value="Tất cả">Tất cả đội</option></select>
+          </div>
+          <div class="toolbar-right admin-only">
+            <button class="btn btn-sm btn-ok" onclick="SPXApp.confirmBulkToggle('PHASE1', 'Mở')">Mở Phase 1</button>
+            <button class="btn btn-sm btn-off" onclick="SPXApp.confirmBulkToggle('PHASE1', 'Tắt')">Tắt Phase 1</button>
+            <button class="btn btn-sm btn-ok" onclick="SPXApp.confirmBulkToggle('PHASE2', 'Mở')">Mở Phase 2</button>
+            <button class="btn btn-sm btn-off" onclick="SPXApp.confirmBulkToggle('PHASE2', 'Tắt')">Tắt Phase 2</button>
+            <button class="btn btn-sm btn-cyan" onclick="SPXApp.confirmBulkToggle('ALL', 'Mở')">Mở 40 Tele</button>
+            <button class="btn btn-sm btn-danger-outline" onclick="SPXApp.confirmBulkToggle('ALL', 'Tắt')">Tắt 40 Tele</button>
+          </div>
+        </div>
+
+        <div class="floor-workspace">
+          <!-- KHU VỰC BĂNG CHUYỀN 3D 40 TELE -->
+          <div class="conveyor-stage" id="conveyorStage">
+            <!-- TELE PHASE 1 -->
+            <div class="phase-block" data-phase="PHASE1">
+              <div class="phase-header">
+                <span class="phase-title">TELE PHASE 1 · HÀNG 1 (01–10) & HÀNG 2 (11–20)</span>
+                <span id="phase1Meta" class="phase-meta">0/20 Mở · 0 HC</span>
+              </div>
+              <div id="row-1" class="tele-row" data-row="1"></div>
+              <div id="belt-phase-1" class="central-belt">
+                <div class="belt-surface">
+                  <div class="belt-rollers"></div>
+                  <div class="belt-parcels" id="parcels-phase-1"></div>
+                  <div class="belt-flow-label">BĂNG CHUYỀN TRUNG TÂM PHASE 1 ➔ HƯỚNG VỀ CBS</div>
+                </div>
+                <div class="cbs-hub">
+                  <span class="cbs-title">CBS</span>
+                  <span class="cbs-sub">PHASE 1</span>
+                </div>
+              </div>
+              <div id="row-2" class="tele-row" data-row="2"></div>
+            </div>
+
+            <!-- TELE PHASE 2 -->
+            <div class="phase-block" data-phase="PHASE2">
+              <div class="phase-header">
+                <span class="phase-title">TELE PHASE 2 · HÀNG 3 (21–30) & HÀNG 4 (31–40)</span>
+                <span id="phase2Meta" class="phase-meta">0/20 Mở · 0 HC</span>
+              </div>
+              <div id="row-3" class="tele-row" data-row="3"></div>
+              <div id="belt-phase-2" class="central-belt">
+                <div class="belt-surface">
+                  <div class="belt-rollers"></div>
+                  <div class="belt-parcels" id="parcels-phase-2"></div>
+                  <div class="belt-flow-label">BĂNG CHUYỀN TRUNG TÂM PHASE 2 ➔ HƯỚNG VỀ CBS</div>
+                </div>
+                <div class="cbs-hub">
+                  <span class="cbs-title">CBS</span>
+                  <span class="cbs-sub">PHASE 2</span>
+                </div>
+              </div>
+              <div id="row-4" class="tele-row" data-row="4"></div>
+            </div>
+          </div>
+
+          <!-- BẢNG THỐNG KÊ BÊN PHẢI -->
+          <aside class="right-panel">
+            <div class="panel-head">
+              <h3>Thống kê theo Đội</h3>
+              <span id="rightPanelCount" class="badge-cyan">0 HC</span>
+            </div>
+            <input type="text" id="teamPanelSearch" class="panel-search" placeholder="Lọc nhanh đội, Tele, nhân sự..." />
+            <div id="teamStatsContainer" class="team-stats-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- VIEW 2: DASHBOARD -->
+      <section id="view-dashboard" class="view-panel">
+        <div class="filter-row">
+          <input type="date" id="dashDate" />
+          <select id="dashShift"><option value="Tất cả">Tất cả ca</option></select>
+          <select id="dashStatus"><option value="Tất cả">Tất cả trạng thái</option></select>
+          <button class="btn btn-cyan" onclick="SPXApp.loadDashboard()">Áp dụng bộ lọc</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card"><span>Tổng Headcount (Unique)</span><strong id="kpiTotal">0</strong></div>
+          <div class="kpi-card"><span>FTE / BPO / OS</span><strong id="kpiRankSplit">0 / 0 / 0</strong></div>
+          <div class="kpi-card ok"><span>Tele Mở (trong 40 Tele)</span><strong id="kpiOpen">0</strong></div>
+          <div class="kpi-card off"><span>Tele Tắt (trong 40 Tele)</span><strong id="kpiClosed">0</strong></div>
+          <div class="kpi-card warn"><span>Tele Thiếu nhân sự</span><strong id="kpiUnder">0</strong></div>
+          <div class="kpi-card danger"><span>Cảnh báo Ops ID trùng</span><strong id="kpiDup">0</strong></div>
+        </div>
+
+        <div class="dash-grid">
+          <div class="card"><h3>Phân bổ theo Phase</h3><div id="dashPhaseBox" class="stat-bars"></div></div>
+          <div class="card"><h3>Phân bổ theo Đội</h3><div id="dashTeamBox" class="stat-bars"></div></div>
+          <div class="card"><h3>Phân bổ theo Ca làm việc</h3><div id="dashShiftBox" class="stat-bars"></div></div>
+          <div class="card"><h3>Nhân sự theo Vị trí làm việc</h3><div id="dashPosBox" class="stat-bars"></div></div>
+          <div class="card"><h3>Nhân sự theo Task SP</h3><div id="dashTaskBox" class="stat-bars"></div></div>
+          <div class="card"><h3>Cảnh báo trùng Ops ID</h3><div id="dashDupBox" class="chip-wrap"></div></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: DATA STAFF (10.000+ NHÂN VIÊN, PHÂN TRANG / TẢI THEO NHU CẦU) -->
+      <section id="view-staff" class="view-panel">
+        <div class="card">
+          <div class="card-head">
+            <h3>Kho nhân sự DATA_STAFF (Tải theo nhu cầu · Hỗ trợ 10.000+ NV)</h3>
+            <button class="btn btn-cyan admin-only" onclick="SPXApp.openStaffModal()">+ Thêm / Cập nhật nhân viên</button>
+          </div>
+          <div class="filter-row">
+            <input type="text" id="staffSearchQuery" placeholder="Nhập Ops ID hoặc Họ và tên để tra cứu..." />
+            <select id="staffRankFilter"><option value="">Tất cả Rank</option></select>
+            <button class="btn btn-cyan" onclick="SPXApp.searchStaffPage(1)">Tìm kiếm</button>
+          </div>
+          <div id="staffHint" class="muted-note">Nhập từ khóa (Ops ID / Họ và tên) hoặc bấm Tìm kiếm để truy vấn theo trang, không tải toàn bộ 10.000+ bản ghi cùng lúc.</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ops ID</th><th>Họ và tên</th><th>Rank</th><th>Đơn vị</th>
+                  <th>Trạng thái</th><th>Ghi chú</th><th class="admin-only">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="staffTableBody"></tbody>
+            </table>
+          </div>
+          <div class="pagination-bar">
+            <button id="staffPrevBtn" class="btn btn-ghost btn-sm" disabled>← Trang trước</button>
+            <span id="staffPageInfo" class="muted-note">Trang 0 / 0</span>
+            <button id="staffNextBtn" class="btn btn-ghost btn-sm" disabled>Trang sau →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: LỊCH SỬ NHÂN SỰ & SO SÁNH 2 SNAPSHOT -->
+      <section id="view-history" class="view-panel">
+        <div class="card">
+          <div class="card-head">
+            <h3>Truy xuất lịch sử theo tháng (Read-only)</h3>
+            <span class="muted-note">Chỉ tải đúng tháng/ngày được chọn · Không cho phép sửa/xóa lịch sử</span>
+          </div>
+          <div class="filter-row">
+            <input type="month" id="histMonth" />
+            <input type="date" id="histDate" />
+            <select id="histShift"><option value="Tất cả">Tất cả ca</option></select>
+            <select id="histTeam"><option value="Tất cả">Tất cả đội</option></select>
+            <input type="text" id="histTele" placeholder="Mã Tele (01-40)" style="width:130px" />
+            <button class="btn btn-cyan" onclick="SPXHistory.loadSnapshotList()">Tìm Snapshot</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Chọn so sánh</th><th>Snapshot ID</th><th>Thời gian lưu</th><th>Ngày</th>
+                  <th>Ca</th><th>Nguồn</th><th>SL NV</th><th>SL Line</th><th>Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="histSnapBody"></tbody>
+            </table>
+          </div>
+
+          <div class="compare-bar">
+            <button id="btnCompareSnapshots" class="btn btn-cyan" onclick="SPXHistory.compareSelected()">
+              ⚖️ So sánh 2 Snapshot đã chọn
+            </button>
+            <span id="compareSelectionText" class="muted-note">Chọn đúng 2 Snapshot ở cột đầu tiên để so sánh thay đổi</span>
+          </div>
+        </div>
+
+        <div id="histCompareCard" class="card hidden">
+          <h3 id="histCompareTitle">Kết quả so sánh Snapshot</h3>
+          <div id="histCompareSummary" class="kpi-grid"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Loại thay đổi</th><th>Ops ID</th><th>Họ và tên</th><th>Trước (Snapshot A)</th><th>Sau (Snapshot B)</th></tr>
+              </thead>
+              <tbody id="histCompareBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="histDetailCard" class="card hidden">
+          <h3 id="histDetailTitle">Chi tiết Snapshot</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ops ID</th><th>Họ và tên</th><th>Rank</th><th>Đội</th>
+                  <th>Tele</th><th>Vị trí</th><th>Task SP</th><th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="histDetailBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: DAILY REPORT & CHỐT CA -->
+      <section id="view-report" class="view-panel">
+        <div class="report-layout">
+          <div class="card">
+            <div class="card-head">
+              <h3>Báo cáo Daily Report (Dữ liệu thực tế từ API)</h3>
+              <div class="btn-group">
+                <button class="btn btn-ghost btn-sm" onclick="SPXReport.copyAsText()">📄 Copy Văn bản</button>
+                <button class="btn btn-ghost btn-sm" onclick="SPXReport.copyAsTable()">📊 Copy Bảng</button>
+                <button class="btn btn-cyan btn-sm" onclick="SPXReport.exportAsImage()">🖼️ Xuất ảnh PNG</button>
+              </div>
+            </div>
+            <div id="reportPreview" class="report-preview"></div>
+          </div>
+
+          <div class="card">
+            <h3>Chốt ca vận hành (SHIFT_HISTORY)</h3>
+            <p class="muted-note">Ghi nhận giờ chốt cố định theo múi giờ Việt Nam (Asia/Ho_Chi_Minh), chống chốt trùng cùng ngày & ca.</p>
+            <div class="form-stack">
+              <label><span>Ngày làm việc</span><input type="date" id="csDate" /></label>
+              <label><span>Ca làm việc</span><select id="csShift"></select></label>
+              <label><span>Mốc cắt COT</span><select id="csCot"><option value="">-- Không chọn --</option></select></label>
+              <div class="check-group">
+                <label><input type="checkbox" class="cs-spec" value="CBS Phase 1" /> CBS Phase 1</label>
+                <label><input type="checkbox" class="cs-spec" value="High-Value" /> High-Value</label>
+                <label><input type="checkbox" class="cs-spec" value="Xá Tròn Lăn" /> Xá Tròn Lăn</label>
+              </div>
+              <label><span>Người chốt ca</span><input type="text" id="csUser" placeholder="Họ tên / Email người chốt" /></label>
+              <label><span>Ghi chú</span><textarea id="csNote" rows="2"></textarea></label>
+              <button class="btn btn-cyan admin-only" onclick="SPXReport.submitCloseShift()">✅ Xác nhận Chốt ca</button>
+              <div id="csResultBox" class="inline-alert ok hidden"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: GIỚI THIỆU, BẢN QUYỀN & BÀN GIAO -->
+      <section id="view-about" class="view-panel">
+        <div class="dash-grid">
+          <div class="card" data-copyright-lock="true">
+            <h3>Thông tin bản quyền hệ thống</h3>
+            <div class="copyright-box">
+              <p><strong>SPX – TELE LINE MANAGEMENT V2.0</strong></p>
+              <p>Developed by Phan Thành Đạt</p>
+              <p>© 2026 Phan Thành Đạt. All rights reserved.</p>
+            </div>
+            <p class="muted-note">Trạng thái toàn vẹn bản quyền từ API: <strong id="aboutCopyrightStatus">Đang kiểm tra...</strong></p>
+            <p class="muted-note">MAN: Phan Thành Đạt · AM (Giám sát & Nghiệm thu): Gust · DEV: Gemini</p>
+          </div>
+
+          <div class="card">
+            <h3>Quy trình bàn giao & Khôi phục</h3>
+            <ol class="handover-list">
+              <li>Chuyển quyền sở hữu 2 file Google Sheets (DATABASE chính & HISTORY DATABASE).</li>
+              <li>Tạo bản sao / chuyển quyền dự án Apps Script và chạy lại <code>setupHourlySnapshotTrigger()</code>.</li>
+              <li>Cập nhật URL Web App <code>/exec</code> mới vào <code>config.js</code>.</li>
+              <li>Chuyển quyền sở hữu Repository GitHub <code>spx-tele-line-management</code> và xác minh GitHub Pages.</li>
+              <li>Giữ nguyên <code>CONFIG!O:T</code> (Registry tháng) và Hash SHA-256 chống trùng xuyên tháng.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER BẢN QUYỀN CỐ ĐỊNH -->
+    <footer id="appFooter" class="app-footer" data-copyright-lock="true">
+      <span>SPX – TELE LINE MANAGEMENT V2.0</span> ·
+      <span>Developed by Phan Thành Đạt</span> ·
+      <span>© 2026 Phan Thành Đạt. All rights reserved.</span>
+    </footer>
+  </div>
+
+  <!-- DRAWER CHỈNH SỬA NHANH 1 TELE LINE -->
+  <div id="teleDrawerBackdrop" class="drawer-backdrop hidden" onclick="SPXApp.closeTeleDrawer()"></div>
+  <aside id="teleDrawer" class="tele-drawer hidden" aria-label="Chỉnh sửa nhanh Tele">
+    <div class="drawer-head">
+      <div>
+        <h3 id="drawerTitle">Tele 01</h3>
+        <p id="drawerSub" class="muted-note">Dock 2-1 · Tele Phase 1</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="SPXApp.closeTeleDrawer()">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="drawer-section">
+        <div class="row-between">
+          <span>Trạng thái vận hành Tele</span>
+          <button id="drawerToggleLineBtn" class="btn btn-sm admin-only" onclick="SPXApp.toggleCurrentTeleStatus()">Mở / Tắt</button>
+        </div>
+        <div class="grid-2-sm">
+          <label><span>Đội phụ trách</span><select id="drawerLineTeam" class="admin-input"></select></label>
+          <label><span>Định mức HC (LINE_CONFIG)</span><input type="number" id="drawerLineStd" min="0" max="30" class="admin-input" /></label>
+          <label><span>Mã WTS - FMS</span><input type="text" id="drawerLineWts" class="admin-input" /></label>
+          <label><span>Ghi chú Line</span><input type="text" id="drawerLineNote" class="admin-input" /></label>
+        </div>
+        <button class="btn btn-ghost btn-sm admin-only" onclick="SPXApp.saveCurrentLineMeta()">Cập nhật thông số Tele này</button>
+      </div>
+
+      <div class="drawer-section admin-only">
+        <h4>Thêm / Scan nhân sự vào Tele</h4>
+        <div class="scan-row">
+          <input type="text" id="scanOpsId" placeholder="Scan hoặc nhập Ops ID (Enter)..." />
+          <button class="btn btn-cyan btn-sm" onclick="SPXApp.lookupDrawerOpsId()">Tra cứu</button>
+        </div>
+        <div id="scanLookupBox" class="scan-preview muted-note">Chưa nhập Ops ID (tự động điền Họ và tên, Rank · không có NCC)</div>
+
+        <div class="grid-2-sm">
+          <label><span>Ca làm việc</span><select id="assignShift"></select></label>
+          <label><span>Đội</span><select id="assignTeam"></select></label>
+          <label><span>Vị trí làm việc</span><select id="assignPos"></select></label>
+          <label><span>Task SP</span><select id="assignTask"></select></label>
+        </div>
+        <button class="btn btn-cyan full-w" onclick="SPXApp.addStaffToCurrentTele()">+ Bố trí vào Tele này</button>
+      </div>
+
+      <div class="drawer-section">
+        <div class="row-between">
+          <h4>Nhân sự đang bố trí (<span id="drawerStaffCount">0</span>)</h4>
+          <span id="drawerStaffWarning" class="badge-warn hidden">Thiếu nhân sự</span>
+        </div>
+        <div id="drawerStaffList" class="drawer-staff-list"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MODAL XÁC NHẬN CHUNG -->
+  <div id="confirmModal" class="modal hidden">
+    <div class="modal-card">
+      <h3 id="confirmTitle">Xác nhận thao tác</h3>
+      <p id="confirmMessage"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="SPXApp.closeConfirmModal()">Hủy</button>
+        <button id="confirmOkBtn" class="btn btn-cyan">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL THÊM/SỬA DATA_STAFF (ADMIN) -->
+  <div id="staffModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Thêm / Cập nhật nhân viên (DATA_STAFF)</h3>
+      <div class="form-stack">
+        <label><span>Ops ID *</span><input type="text" id="smOpsId" required /></label>
+        <label><span>Họ và tên *</span><input type="text" id="smFullName" required /></label>
+        <label><span>Rank *</span><select id="smRank"></select></label>
+        <label><span>Đơn vị</span><input type="text" id="smUnit" /></label>
+        <label><span>Trạng thái nhân viên</span><select id="smStatus"></select></label>
+        <label><span>Ghi chú</span><input type="text" id="smNote" /></label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="SPXApp.closeStaffModal()">Đóng</button>
+        <button class="btn btn-cyan" onclick="SPXApp.submitStaffModal()">Lưu nhân viên</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/conveyor3d.js"></script>
+  <script src="js/history.js"></script>
+  <script src="js/report.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
