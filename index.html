@@ -88,7 +88,7 @@
     <div id="toastBox" class="toast-box"></div>
 
     <main class="main-content">
-      <!-- VIEW 1: SƠ ĐỒ 40 DOCK 3D (BỎ MÃ T01/T02, TÊN DOCK LÀ TIÊU ĐỀ CHÍNH) -->
+      <!-- VIEW 1: SƠ ĐỒ 45 DOCK 3D (BỎ MÃ T01/T02, TÊN DOCK LÀ TIÊU ĐỀ CHÍNH) -->
       <section id="view-floor" class="view-panel active">
         <div class="floor-toolbar">
           <div class="toolbar-left">
@@ -109,10 +109,10 @@
 
         <div class="floor-workspace">
           <div class="conveyor-stage" id="conveyorStage">
-            <!-- PHASE 1: 2 HÀNG x 10 DOCK -->
+            <!-- PHASE 1: 21 DOCK -->
             <div class="phase-block" data-phase="PHASE1">
               <div class="phase-header">
-                <span class="phase-title">TELE PHASE 1 · HÀNG 1 & HÀNG 2 (20 DOCK)</span>
+                <span class="phase-title">TELE PHASE 1 · HÀNG 1 & HÀNG 2 (21 DOCK)</span>
                 <span id="phase1Meta" class="phase-meta">0/21 Dock Mở · 0 HC · Hướng về CBS</span>
               </div>
               <div id="row-1" class="dock-row" data-row="1"></div>
@@ -130,28 +130,28 @@
               <div id="row-2" class="dock-row" data-row="2"></div>
             </div>
 
-            <!-- PHASE 2: 2 HÀNG x 10 DOCK -->
+            <!-- PHASE 2: 24 DOCK -->
             <div id="phase2Wrap" class="hidden">
               <div class="phase-block" data-phase="PHASE2">
-              <div class="phase-header">
-                <span class="phase-title">TELE PHASE 2 · HÀNG 3 & HÀNG 4 (20 DOCK)</span>
-                <span id="phase2Meta" class="phase-meta">0/24 Dock Mở · 0 HC · Hướng về CBS</span>
-              </div>
-              <div id="row-3" class="dock-row" data-row="3"></div>
-              <div id="belt-phase-2" class="central-belt">
-                <div class="belt-surface">
-                  <div class="belt-rollers"></div>
-                  <div class="belt-parcels" id="parcels-phase-2"></div>
-                  <div class="belt-flow-label">BĂNG CHUYỀN TRUNG TÂM PHASE 2 ➔ HƯỚNG VỀ CBS</div>
+                <div class="phase-header">
+                  <span class="phase-title">TELE PHASE 2 · HÀNG 3 & HÀNG 4 (24 DOCK)</span>
+                  <span id="phase2Meta" class="phase-meta">0/24 Dock Mở · 0 HC · Hướng về CBS</span>
                 </div>
-                <div class="cbs-hub">
-                  <span class="cbs-title">CBS</span>
-                  <span class="cbs-sub">PHASE 2</span>
+                <div id="row-3" class="dock-row" data-row="3"></div>
+                <div id="belt-phase-2" class="central-belt">
+                  <div class="belt-surface">
+                    <div class="belt-rollers"></div>
+                    <div class="belt-parcels" id="parcels-phase-2"></div>
+                    <div class="belt-flow-label">BĂNG CHUYỀN TRUNG TÂM PHASE 2 ➔ HƯỚNG VỀ CBS</div>
+                  </div>
+                  <div class="cbs-hub">
+                    <span class="cbs-title">CBS</span>
+                    <span class="cbs-sub">PHASE 2</span>
+                  </div>
                 </div>
+                <div id="row-4" class="dock-row" data-row="4"></div>
               </div>
-              <div id="row-4" class="dock-row" data-row="4"></div>
             </div>
-              </div>
           </div>
 
           <!-- BẢNG THỐNG KÊ ĐỘI BÊN PHẢI -->
@@ -504,6 +504,13 @@
           <label><span>Ghi chú Dock</span><input type="text" id="drawerDockNote" class="edit-input" /></label>
         </div>
         <button class="btn btn-ghost btn-sm edit-only" onclick="SPXApp.saveCurrentDockMeta()">Cập nhật thông số Dock này</button>
+
+        <!-- KHUNG HIỂN THỊ MÃ QR WTS -->
+        <div id="drawerQrBox" class="hidden" style="margin-top:8px;padding:10px;background:#fff;border-radius:10px;text-align:center;color:#0f172a">
+          <div id="drawerQrImg" style="display:flex;justify-content:center;margin:4px auto"></div>
+          <div id="drawerQrLabel" style="font-weight:800;font-size:13px;letter-spacing:1px;margin-top:4px"></div>
+          <a id="drawerQrDownload" class="btn btn-sm" style="margin-top:6px;background:#0f172a;color:#fff" download="QR_WTS.png">⬇ Tải QR</a>
+        </div>
       </div>
 
       <div class="drawer-section edit-only">
@@ -564,6 +571,7 @@
     </div>
   </div>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="config.js"></script>
   <script src="js/cache.js"></script>
   <script src="js/auth.js"></script>
