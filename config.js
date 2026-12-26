@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1
+ * SPX – TELE LINE MANAGEMENT V3.0
  * Developed by Phan Thành Đạt
  * © 2026 Phan Thành Đạt. All rights reserved.
  * ----------------------------------------------------------------------------
@@ -12,8 +12,8 @@
  */
 
 window.SPX_CONFIG = Object.freeze({
-  SYSTEM_NAME: 'SPX – TELE LINE MANAGEMENT V2.1',
-  VERSION: '2.1.0',
+  SYSTEM_NAME: 'SPX – TELE LINE MANAGEMENT V3.0',
+  VERSION: '3.0.0',
   AUTHOR: 'Phan Thành Đạt',
   DEVELOPED_BY: 'Developed by Phan Thành Đạt',
   COPYRIGHT: '© 2026 Phan Thành Đạt. All rights reserved.',
@@ -21,15 +21,15 @@ window.SPX_CONFIG = Object.freeze({
   // Dán đúng 1 lần URL Web App (/exec) đã triển khai ở Chương 2 / V2.1 vào đây:
   API_URL: 'https://script.google.com/macros/s/AKfycbw65MjpZtgCDKDJrYgTu6rMLuMwb6VqeyMIrEK7XvNxOQfbCr-IPsjvHlBkW-RjS7uGcA/exec',
 
-  // Bố cục 40 Dock bắt buộc: 4 hàng x 10 Dock, 2 băng chuyền trung tâm hướng về CBS
-  // Mã định danh nội bộ '01'..'40' giữ cố định để không mất liên kết dữ liệu & lịch sử cũ.
+  // Bố cục 45 Dock: Phase 1 (21 Dock: 10+11), Phase 2 (24 Dock: 12+12), 2 băng chuyền trung tâm hướng về CBS
+  // Mã định danh nội bộ '01'..'45' giữ cố định để không mất liên kết dữ liệu & lịch sử cũ.
   // Tên hiển thị (Dock 2-1, Dock 2-2...) luôn đọc trực tiếp từ LINE_CONFIG trên Google Sheets.
   DOCK_LAYOUT: Object.freeze({
-    TOTAL_DOCKS: 40,
+    TOTAL_DOCKS: 45,
     PHASE_1_ROW_1: ['01','02','03','04','05','06','07','08','09','10'],
-    PHASE_1_ROW_2: ['11','12','13','14','15','16','17','18','19','20'],
-    PHASE_2_ROW_3: ['21','22','23','24','25','26','27','28','29','30'],
-    PHASE_2_ROW_4: ['31','32','33','34','35','36','37','38','39','40'],
+    PHASE_1_ROW_2: ['11','12','13','14','15','16','17','18','19','20','21'],
+    PHASE_2_ROW_3: ['22','23','24','25','26','27','28','29','30','31','32','33'],
+    PHASE_2_ROW_4: ['34','35','36','37','38','39','40','41','42','43','44','45'],
     DESTINATION_LABEL: 'CBS'
   }),
 

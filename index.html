@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SPX – TELE LINE MANAGEMENT V2.1</title>
-  <meta name="description" content="SPX – TELE LINE MANAGEMENT V2.1 | Developed by Phan Thành Đạt" />
+  <title>SPX – TELE LINE MANAGEMENT V3.0</title>
+  <meta name="description" content="SPX – TELE LINE MANAGEMENT V3.0 | Developed by Phan Thành Đạt" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body class="gfx-full">
@@ -14,8 +14,8 @@
       <div class="auth-logo">
         <span class="pulse-dot"></span>
         <div>
-          <h1>SPX – TELE LINE MANAGEMENT V2.1</h1>
-          <p>Trung tâm điều hành 40 Dock băng chuyền → CBS</p>
+          <h1>SPX – TELE LINE MANAGEMENT V3.0</h1>
+          <p>Trung tâm điều hành 45 Dock băng chuyền → CBS</p>
         </div>
       </div>
 
@@ -37,7 +37,7 @@
       </form>
 
       <div class="auth-footer" data-copyright-lock="true">
-        <div>SPX – TELE LINE MANAGEMENT V2.1</div>
+        <div>SPX – TELE LINE MANAGEMENT V3.0</div>
         <div>Developed by Phan Thành Đạt</div>
         <div>© 2026 Phan Thành Đạt. All rights reserved.</div>
       </div>
@@ -48,9 +48,9 @@
   <div id="appShell" class="app-shell hidden">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-badge">SPX V2.1</div>
+        <div class="brand-badge">SPX V3.0</div>
         <div>
-          <h1>SPX – TELE LINE MANAGEMENT V2.1</h1>
+          <h1>SPX – TELE LINE MANAGEMENT V3.0</h1>
           <div class="sub-status">
             <span id="apiConnBadge" class="conn-badge ok">● API Online</span>
             <span id="roleBadge" class="role-badge">VIEWER</span>
@@ -76,7 +76,7 @@
     <div id="systemBannerStack" class="banner-stack"></div>
 
     <nav class="main-nav" role="tablist">
-      <button class="nav-btn active" data-view="floor">🏭 Sơ đồ 40 Dock (3D)</button>
+      <button class="nav-btn active" data-view="floor">🏭 Sơ đồ 45 Dock (3D)</button>
       <button class="nav-btn" data-view="dashboard">📊 Dashboard</button>
       <button class="nav-btn" data-view="staff">👥 Data Staff</button>
       <button class="nav-btn" data-view="history">🕒 Lịch sử nhân sự</button>
@@ -97,12 +97,13 @@
             <select id="floorTeamFilter"><option value="Tất cả">Tất cả đội</option></select>
           </div>
           <div class="toolbar-right edit-only">
+            <button id="togglePhase2Btn" class="btn btn-sm btn-off" onclick="const w=document.getElementById('phase2Wrap');const h=w.classList.toggle('hidden');this.textContent=h?'＋ Hiện Phase 2':'− Ẩn Phase 2';">＋ Hiện Phase 2</button>
             <button class="btn btn-sm btn-ok" onclick="SPXApp.confirmBulkToggle('PHASE1', 'Mở')">Mở Phase 1</button>
             <button class="btn btn-sm btn-off" onclick="SPXApp.confirmBulkToggle('PHASE1', 'Tắt')">Tắt Phase 1</button>
             <button class="btn btn-sm btn-ok" onclick="SPXApp.confirmBulkToggle('PHASE2', 'Mở')">Mở Phase 2</button>
             <button class="btn btn-sm btn-off" onclick="SPXApp.confirmBulkToggle('PHASE2', 'Tắt')">Tắt Phase 2</button>
-            <button class="btn btn-sm btn-cyan" onclick="SPXApp.confirmBulkToggle('ALL', 'Mở')">Mở 40 Dock</button>
-            <button class="btn btn-sm btn-danger-outline" onclick="SPXApp.confirmBulkToggle('ALL', 'Tắt')">Tắt 40 Dock</button>
+            <button class="btn btn-sm btn-cyan" onclick="SPXApp.confirmBulkToggle('ALL', 'Mở')">Mở 45 Dock</button>
+            <button class="btn btn-sm btn-danger-outline" onclick="SPXApp.confirmBulkToggle('ALL', 'Tắt')">Tắt 45 Dock</button>
           </div>
         </div>
 
@@ -112,7 +113,7 @@
             <div class="phase-block" data-phase="PHASE1">
               <div class="phase-header">
                 <span class="phase-title">TELE PHASE 1 · HÀNG 1 & HÀNG 2 (20 DOCK)</span>
-                <span id="phase1Meta" class="phase-meta">0/20 Dock Mở · 0 HC · Hướng về CBS</span>
+                <span id="phase1Meta" class="phase-meta">0/21 Dock Mở · 0 HC · Hướng về CBS</span>
               </div>
               <div id="row-1" class="dock-row" data-row="1"></div>
               <div id="belt-phase-1" class="central-belt">
@@ -130,10 +131,11 @@
             </div>
 
             <!-- PHASE 2: 2 HÀNG x 10 DOCK -->
-            <div class="phase-block" data-phase="PHASE2">
+            <div id="phase2Wrap" class="hidden">
+              <div class="phase-block" data-phase="PHASE2">
               <div class="phase-header">
                 <span class="phase-title">TELE PHASE 2 · HÀNG 3 & HÀNG 4 (20 DOCK)</span>
-                <span id="phase2Meta" class="phase-meta">0/20 Dock Mở · 0 HC · Hướng về CBS</span>
+                <span id="phase2Meta" class="phase-meta">0/24 Dock Mở · 0 HC · Hướng về CBS</span>
               </div>
               <div id="row-3" class="dock-row" data-row="3"></div>
               <div id="belt-phase-2" class="central-belt">
@@ -149,6 +151,7 @@
               </div>
               <div id="row-4" class="dock-row" data-row="4"></div>
             </div>
+              </div>
           </div>
 
           <!-- BẢNG THỐNG KÊ ĐỘI BÊN PHẢI -->
@@ -175,8 +178,8 @@
         <div class="kpi-grid">
           <div class="kpi-card"><span>Tổng Headcount (Unique)</span><strong id="kpiTotal">0</strong></div>
           <div class="kpi-card"><span>FTE / BPO / OS</span><strong id="kpiRankSplit">0 / 0 / 0</strong></div>
-          <div class="kpi-card ok"><span>Dock Mở (trong 40 Dock)</span><strong id="kpiOpen">0</strong></div>
-          <div class="kpi-card off"><span>Dock Tắt (trong 40 Dock)</span><strong id="kpiClosed">0</strong></div>
+          <div class="kpi-card ok"><span>Dock Mở (trong 45 Dock)</span><strong id="kpiOpen">0</strong></div>
+          <div class="kpi-card off"><span>Dock Tắt (trong 45 Dock)</span><strong id="kpiClosed">0</strong></div>
           <div class="kpi-card warn"><span>Dock Thiếu nhân sự</span><strong id="kpiUnder">0</strong></div>
           <div class="kpi-card danger"><span>Cảnh báo Ops ID trùng</span><strong id="kpiDup">0</strong></div>
         </div>
@@ -447,7 +450,7 @@
           <div class="card" data-copyright-lock="true">
             <h3>Bản quyền hệ thống (Bắt buộc)</h3>
             <div class="copyright-box">
-              <p><strong>SPX – TELE LINE MANAGEMENT V2.1</strong></p>
+              <p><strong>SPX – TELE LINE MANAGEMENT V3.0</strong></p>
               <p>Developed by Phan Thành Đạt</p>
               <p>© 2026 Phan Thành Đạt. All rights reserved.</p>
             </div>
@@ -471,7 +474,7 @@
 
     <!-- FOOTER BẢN QUYỀN CỐ ĐỊNH -->
     <footer id="appFooter" class="app-footer" data-copyright-lock="true">
-      <span>SPX – TELE LINE MANAGEMENT V2.1</span> ·
+      <span>SPX – TELE LINE MANAGEMENT V3.0</span> ·
       <span>Developed by Phan Thành Đạt</span> ·
       <span>© 2026 Phan Thành Đạt. All rights reserved.</span>
     </footer>
