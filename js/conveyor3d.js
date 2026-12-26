@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/conveyor3d.js
+ * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/conveyor3d.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
- * Render 40 Dock (4 hàng x 10 Dock), bỏ mã T01/T02 khỏi giao diện, hiển thị
+ * Render 45 Dock (Phase 1: 21 Dock [10+11], Phase 2: 24 Dock [12+12]), bỏ mã T01/T02 khỏi giao diện, hiển thị
  * trực tiếp tên Dock từ Google Sheets (LINE_CONFIG), 2 băng chuyền về CBS.
  * ============================================================================
  */
@@ -43,7 +43,7 @@ window.SPXConveyor = (() => {
     syncVis();
   }
 
-  function render40Docks(state, onSelectDock) {
+  function render45Docks(state, onSelectDock) {
     initCentralParcels();
     const layout = window.SPX_CONFIG.DOCK_LAYOUT;
     const lineMap = {};
@@ -69,6 +69,7 @@ window.SPXConveyor = (() => {
     rowsDef.forEach((rowInfo, rIdx) => {
       const container = document.getElementById(rowInfo.id);
       if (!container) return;
+      container.style.setProperty('--n', rowInfo.codes.length);
       const frag = document.createDocumentFragment();
 
       rowInfo.codes.forEach(code => {
@@ -137,9 +138,9 @@ window.SPXConveyor = (() => {
 
     const p1Meta = document.getElementById('phase1Meta');
     const p2Meta = document.getElementById('phase2Meta');
-    if (p1Meta) p1Meta.textContent = `${p1Open}/20 Dock Mở · ${p1Hc} HC · Hướng về CBS`;
-    if (p2Meta) p2Meta.textContent = `${p2Open}/20 Dock Mở · ${p2Hc} HC · Hướng về CBS`;
+    if (p1Meta) p1Meta.textContent = `${p1Open}/21 Dock Mở · ${p1Hc} HC · Hướng về CBS`;
+    if (p2Meta) p2Meta.textContent = `${p2Open}/24 Dock Mở · ${p2Hc} HC · Hướng về CBS`;
   }
 
-  return { render40Docks, setGraphicsMode, bindVisibilityOptimization, getTeamColor };
+  return { render45Docks, render40Docks: render45Docks, setGraphicsMode, bindVisibilityOptimization, getTeamColor };
 })();

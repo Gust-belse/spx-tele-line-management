@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/app.js
+ * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/app.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
- * Điều phối trung tâm: Login server-side, 40 Dock, Scan <300ms, Concurrency Lock,
+ * Điều phối trung tâm: Login server-side, 45 Dock, Scan <300ms, Concurrency Lock,
  * Draft khi mất mạng & đo hiệu năng thực tế.
  * ============================================================================
  */
@@ -205,7 +205,7 @@ window.SPXApp = (() => {
 
   async function refreshAll(notify = false) {
     try {
-      // Đọc gom theo lô (1 request bootstrap thay vì 3 request nếu server hỗ trợ V2.1)
+      // Đọc gom theo lô (1 request bootstrap thay vì 3 request nếu server hỗ trợ V3.0)
       let linesRes, assignRes, dashRes;
       const bootRes = await window.SPXApi.get({ action: 'bootstrap' });
       if (bootRes && bootRes.ok && bootRes.lines && bootRes.assignments) {
@@ -252,18 +252,18 @@ window.SPXApp = (() => {
       if (teamF !== 'Tất cả' && a.team !== teamF) return false;
       return true;
     });
-    window.SPXConveyor.render40Docks(state, openDockDrawer);
+    window.SPXConveyor.render45Docks(state, openDockDrawer);
     renderRightTeamPanel();
   }
 
   function renderRightTeamPanel() {
     const q = (document.getElementById('teamPanelSearch').value || '').trim().toLowerCase();
     const teams = [...new Set([...state.catalogs.teams, ...state.filteredAssignments.map(a => a.team).filter(Boolean)])];
-    const lines40 = state.lines.filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 40);
+    const lines45 = state.lines.filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 45);
 
     let totalUnique = new Set();
     const cardsHtml = teams.map(team => {
-      const teamDocks = lines40.filter(l => l.team === team);
+      const teamDocks = lines45.filter(l => l.team === team);
       const teamStaff = state.filteredAssignments.filter(a => a.team === team && a.opsId);
       const uniqueOps = new Set(teamStaff.map(a => a.opsId));
       uniqueOps.forEach(id => totalUnique.add(id));
@@ -487,7 +487,7 @@ window.SPXApp = (() => {
   }
 
   function confirmBulkToggle(scope, targetStatus) {
-    const label = scope === 'ALL' ? 'toàn bộ 40 Dock' : (scope === 'PHASE1' ? '20 Dock Phase 1' : '20 Dock Phase 2');
+    const label = scope === 'ALL' ? 'toàn bộ 45 Dock' : (scope === 'PHASE1' ? '21 Dock Phase 1' : '24 Dock Phase 2');
     openConfirmModal(
       `Xác nhận ${targetStatus} ${label}`,
       `Chuyển trạng thái ${label} sang "${targetStatus}"?`,
@@ -592,20 +592,20 @@ window.SPXApp = (() => {
   }
 
   function renderDashboard(d) {
-    const lines40 = (d.lines || []).filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 40);
-    const open40 = lines40.filter(l => l.status === 'Mở').length;
-    const closed40 = lines40.filter(l => l.status === 'Tắt').length;
-    const under40 = lines40.filter(l => l.status === 'Mở' && l.reportHeadcount < l.stdHeadcount).length;
+    const lines45 = (d.lines || []).filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 45);
+    const open45 = lines45.filter(l => l.status === 'Mở').length;
+    const closed45 = lines45.filter(l => l.status === 'Tắt').length;
+    const under45 = lines45.filter(l => l.status === 'Mở' && l.reportHeadcount < l.stdHeadcount).length;
 
     document.getElementById('kpiTotal').textContent = d.kpi.totalHeadcount || 0;
     document.getElementById('kpiRankSplit').textContent = `${d.byRank.FTE || 0} / ${d.byRank.BPO || 0} / ${d.byRank.OS || 0}`;
-    document.getElementById('kpiOpen').textContent = open40;
-    document.getElementById('kpiClosed').textContent = closed40;
-    document.getElementById('kpiUnder').textContent = under40;
+    document.getElementById('kpiOpen').textContent = open45;
+    document.getElementById('kpiClosed').textContent = closed45;
+    document.getElementById('kpiUnder').textContent = under45;
     document.getElementById('kpiDup').textContent = d.kpi.duplicateCount || 0;
 
-    const p1Hc = lines40.filter(l => Number(l.lineCode) <= 20).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
-    const p2Hc = lines40.filter(l => Number(l.lineCode) >= 21).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
+    const p1Hc = lines45.filter(l => Number(l.lineCode) <= 21).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
+    const p2Hc = lines45.filter(l => Number(l.lineCode) >= 22).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
     renderBars('dashPhaseBox', { 'Tele Phase 1 (20 Dock)': p1Hc, 'Tele Phase 2 (20 Dock)': p2Hc });
     renderBars('dashTeamBox', d.byTeam);
     renderBars('dashShiftBox', d.byShift);

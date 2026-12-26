@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/history.js
+ * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/history.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
  * ============================================================================
  */

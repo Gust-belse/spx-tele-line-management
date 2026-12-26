@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/report.js
+ * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/report.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
  * DAILY REPORT UNLOAD 3 khối (Headcount vị trí, Time cắt COT, Task SP) +
  * Duy nhất 1 nút "Copy hình ảnh báo cáo" (Canvas Retina sắc nét, fallback PNG).
@@ -68,14 +68,14 @@ window.SPXReport = (() => {
     rows.forEach(r => { if (!uniqueByOps.has(r.opsId)) uniqueByOps.set(r.opsId, r); });
     const uniqueList = [...uniqueByOps.values()];
 
-    // Tổng số Dock đang chạy: tính theo số Dock riêng biệt có trạng thái Mở (trong 40 Dock)
-    const lines40 = (appState.lines || []).filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 40);
-    const runningDocks = new Set(lines40.filter(l => l.status === 'Mở').map(l => l.lineCode)).size;
+    // Tổng số Dock đang chạy: tính theo số Dock riêng biệt có trạng thái Mở (trong 45 Dock)
+    const lines45 = (appState.lines || []).filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 45);
+    const runningDocks = new Set(lines45.filter(l => l.status === 'Mở').map(l => l.lineCode)).size;
 
-    // Tổng đội xả: số Dock (1-40) có bố trí ít nhất 1 nhân sự "Quét chính"
+    // Tổng đội xả: số Dock (1-45) có bố trí ít nhất 1 nhân sự "Quét chính"
 const unloadTeamCount = new Set(
   uniqueList
-    .filter(r => r.line && Number(r.line) >= 1 && Number(r.line) <= 40 && (r.position || '').trim() === 'Quét chính')
+    .filter(r => r.line && Number(r.line) >= 1 && Number(r.line) <= 45 && (r.position || '').trim() === 'Quét chính')
     .map(r => Number(r.line))
 ).size;
 
@@ -106,7 +106,7 @@ const unloadTeamCount = new Set(
       .map(r => ({ opsId: r.opsId, fullName: r.fullName || '', taskSp: r.taskSp }));
 
     currentReportModel = {
-      title: 'DAILY REPORT UNLOAD – SPX TELE LINE MANAGEMENT V2.1',
+      title: 'DAILY REPORT UNLOAD – SPX TELE LINE MANAGEMENT V3.0',
       workDate: date,
       shift,
       generatedAt: nowVnFull(),

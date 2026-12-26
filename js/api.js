@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/api.js
+ * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/api.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
  * Tự động kết nối API_URL, gửi Session Token, tự thử lại khi lỗi mạng & đo ms.
  * ============================================================================
@@ -62,5 +62,17 @@ window.SPXApi = (() => {
     }, retries);
   }
 
-  return { get, post, getApiUrl };
+  function getBaseWts() {
+    return get({ action: 'getBaseWts' });
+  }
+
+  function saveBaseWtsItem(payload) {
+    return post({ ...payload, action: 'saveBaseWtsItem' });
+  }
+
+  function batchImportBaseWts(items) {
+    return post({ action: 'batchImportBaseWts', items });
+  }
+
+  return { get, post, getApiUrl, getBaseWts, saveBaseWtsItem, batchImportBaseWts };
 })();

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/admin.js
+ * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/admin.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
  * Quản trị tài khoản đa Super Admin: Tạo tài khoản, phân quyền, khóa, reset pass,
  * bảo vệ Super Admin cuối cùng & xem nhật ký AUTH_AUDIT_LOG.
