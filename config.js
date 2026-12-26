@@ -1,10 +1,8 @@
 /**
- * ============================================================================
  * SPX – TELE LINE MANAGEMENT V3.0 | Module: js/app.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
  * Điều phối trung tâm: Login server-side, 45 Dock, Scan <300ms, Concurrency Lock,
  * Draft khi mất mạng, QR WTS & đo hiệu năng thực tế.
- * ============================================================================
  */
 
 window.SPXApp = (() => {
@@ -35,11 +33,25 @@ window.SPXApp = (() => {
     return (found && found.lineName) ? found.lineName : (code || '—');
   }
 
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function escapeAttr(value) {
+    return escapeHtml(value).replace(/`/g, '&#96;');
+  }
+
   function toast(msg, isErr = false) {
     const box = document.getElementById('toastBox');
+    if (!box) return;
     const el = document.createElement('div');
     el.className = 'toast ' + (isErr ? 'err' : 'ok');
-    el.textContent = msg;
+    el.textContent = String(msg ?? '');
     box.appendChild(el);
     setTimeout(() => el.remove(), 4500);
   }
@@ -90,17 +102,30 @@ window.SPXApp = (() => {
     const div = document.createElement('div');
     div.id = id;
     div.className = `sys-banner ${type}`;
-    div.innerHTML = `<span>${text}</span><button class="btn btn-ghost btn-sm" onclick="this.parentElement.remove()">Ẩn</button>`;
+    const span = document.createElement('span');
+    span.textContent = String(text ?? '');
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-ghost btn-sm';
+    btn.type = 'button';
+    btn.textContent = 'Ẩn';
+    btn.addEventListener('click', () => div.remove());
+    div.append(span, btn);
     stack.appendChild(div);
   }
 
-  function removeBanner(id) { const el = document.getElementById(id); if (el) el.remove(); }
+  function removeBanner(id) {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  }
 
   function fillSelect(id, list, includeAll = false, allLabel = 'Tất cả') {
     const el = document.getElementById(id);
     if (!el) return;
-    const opts = includeAll ? [`<option value="Tất cả">${allLabel}</option>`] : [];
-    list.forEach(v => opts.push(`<option value="${v}">${v}</option>`));
+    const opts = includeAll ? [`<option value="Tất cả">${escapeHtml(allLabel)}</option>`] : [];
+    (list || []).forEach(v => {
+      const safe = escapeHtml(v);
+      opts.push(`<option value="${escapeAttr(v)}">${safe}</option>`);
+    });
     el.innerHTML = opts.join('');
   }
 
@@ -126,7 +151,7 @@ window.SPXApp = (() => {
         sessionToken: res.sessionToken,
         expiresAt: res.expiresAt
       });
-      enterApp();
+      await enterApp();
     } catch (err) {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
@@ -163,7 +188,7 @@ window.SPXApp = (() => {
       const cfg = await window.SPXApi.get({ action: 'config' });
       if (!cfg.ok) throw new Error(cfg.error || 'Lỗi tải CONFIG');
       state.settings = cfg.settings || {};
-      state.catalogs = cfg.catalogs || state.catalogs;
+      state.catalogs = { ...state.catalogs, ...(cfg.catalogs || {}) };
 
       fillSelect('floorShiftFilter', state.catalogs.shifts, true, 'Tất cả ca');
       fillSelect('floorTeamFilter', state.catalogs.teams, true, 'Tất cả đội');
@@ -181,12 +206,16 @@ window.SPXApp = (() => {
       fillSelect('smRank', state.catalogs.ranks, false);
       fillSelect('smStatus', state.catalogs.staffStatuses, false);
 
-      document.getElementById('cotMilestoneSelect').innerHTML =
-        '<option value="">-- Chọn mốc COT --</option>' +
-        state.catalogs.cotMilestones.map(v => `<option value="${v}">${v}</option>`).join('');
+      const cotSel = document.getElementById('cotMilestoneSelect');
+      if (cotSel) {
+        cotSel.innerHTML =
+          '<option value="">-- Chọn mốc COT --</option>' +
+          (state.catalogs.cotMilestones || []).map(v => `<option value="${escapeAttr(v)}">${escapeHtml(v)}</option>`).join('');
+      }
 
-      const cpOk = cfg.copyrightCheck && cfg.copyrightCheck.valid;
-      document.getElementById('aboutCopyrightStatus').textContent = cpOk ? 'HỢP LỆ (Đã xác minh)' : 'CẢNH BÁO SAI LỆCH';
+      const cpOk = Boolean(cfg.copyrightCheck && cfg.copyrightCheck.valid);
+      const cpEl = document.getElementById('aboutCopyrightStatus');
+      if (cpEl) cpEl.textContent = cpOk ? 'HỢP LỆ (Đã xác minh)' : 'CẢNH BÁO SAI LỆCH';
 
       setOnlineStatus(true);
       await refreshAll(false);
@@ -231,7 +260,9 @@ window.SPXApp = (() => {
 
       renderFloorAndRightPanel();
       if (dashRes) renderDashboard(dashRes);
-      window.SPXReport.buildFromState(state);
+      if (window.SPXReport && typeof window.SPXReport.buildFromState === 'function') {
+        window.SPXReport.buildFromState(state);
+      }
       if (state.currentDockCode) renderDockDrawerContent();
       if (notify) toast('Đã đồng bộ dữ liệu mới nhất.');
     } catch (err) {
@@ -258,7 +289,7 @@ window.SPXApp = (() => {
     const teams = [...new Set([...state.catalogs.teams, ...state.filteredAssignments.map(a => a.team).filter(Boolean)])];
     const lines45 = state.lines.filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 45);
 
-    let totalUnique = new Set();
+    const totalUnique = new Set();
     const cardsHtml = teams.map(team => {
       const teamDocks = lines45.filter(l => l.team === team);
       const teamStaff = state.filteredAssignments.filter(a => a.team === team && a.opsId);
@@ -276,10 +307,11 @@ window.SPXApp = (() => {
       }
 
       const color = window.SPXConveyor.getTeamColor(team, teams);
+      const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(color || '')) ? color : '#38bdf8';
       return `
-        <div class="team-card" style="border-left-color:${color}">
+        <div class="team-card" style="border-left-color:${escapeAttr(safeColor)}">
           <div class="team-card-head">
-            <span class="team-name" style="color:${color}">${team}</span>
+            <span class="team-name" style="color:${escapeAttr(safeColor)}">${escapeHtml(team)}</span>
             <span class="badge-cyan">${uniqueOps.size} HC</span>
           </div>
           <div class="team-meta">
@@ -287,17 +319,21 @@ window.SPXApp = (() => {
             <span>Tắt: <strong>${offCount}</strong></span>
           </div>
           <div class="team-teles">
-            ${teamDocks.map(l => `<span class="mini-chip" onclick="SPXApp.openDockDrawer('${l.lineCode}')">${l.lineName}</span>`).join('') || '<span class="muted-note">Chưa gán Dock</span>'}
+            ${teamDocks.map(l => `<span class="mini-chip" data-open-dock="${escapeAttr(l.lineCode)}">${escapeHtml(l.lineName || l.lineCode)}</span>`).join('') || '<span class="muted-note">Chưa gán Dock</span>'}
           </div>
           <ul class="team-staff-ul">
-            ${teamStaff.slice(0, 12).map(a => `<li>${a.opsId} – ${a.fullName || '?'} (${getDockNameByCode(a.line)})</li>`).join('') || '<li>Chưa có nhân sự</li>'}
+            ${teamStaff.slice(0, 12).map(a => `<li>${escapeHtml(a.opsId)} – ${escapeHtml(a.fullName || '?')} (${escapeHtml(getDockNameByCode(a.line))})</li>`).join('') || '<li>Chưa có nhân sự</li>'}
           </ul>
         </div>
       `;
     }).filter(Boolean).join('');
 
     document.getElementById('rightPanelCount').textContent = `${totalUnique.size} HC`;
-    document.getElementById('teamStatsContainer').innerHTML = cardsHtml || '<div class="muted-note">Không có đội phù hợp.</div>';
+    const container = document.getElementById('teamStatsContainer');
+    container.innerHTML = cardsHtml || '<div class="muted-note">Không có đội phù hợp.</div>';
+    container.querySelectorAll('[data-open-dock]').forEach(el => {
+      el.addEventListener('click', () => openDockDrawer(el.dataset.openDock));
+    });
   }
 
   /* ===================== DRAWER DOCK, QR WTS & SCAN OPS ID < 300MS ===================== */
@@ -317,6 +353,53 @@ window.SPXApp = (() => {
     document.getElementById('dockDrawer').classList.add('hidden');
   }
 
+  function renderQrBox(dock, code) {
+    const qrBox = document.getElementById('drawerQrBox');
+    const qrImg = document.getElementById('drawerQrImg');
+    const qrLbl = document.getElementById('drawerQrLabel');
+    const qrDl = document.getElementById('drawerQrDownload');
+    if (!qrBox || !qrImg) return;
+
+    const wtsCode = String(dock.wtsFmsCode || dock.wtsId || dock.wts_code || '').trim();
+    qrImg.innerHTML = '';
+
+    if (!wtsCode) {
+      qrBox.classList.add('hidden');
+      return;
+    }
+
+    qrBox.classList.remove('hidden');
+    if (qrLbl) qrLbl.textContent = wtsCode;
+
+    if (typeof QRCode !== 'undefined') {
+      new QRCode(qrImg, { text: wtsCode, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+    } else {
+      const fallbackImg = document.createElement('img');
+      fallbackImg.width = 160;
+      fallbackImg.height = 160;
+      fallbackImg.alt = `QR ${wtsCode}`;
+      fallbackImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(wtsCode)}`;
+      qrImg.appendChild(fallbackImg);
+    }
+
+    if (qrDl) {
+      const safeName = String(dock.lineName || code || 'DOCK').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeCode = wtsCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+      qrDl.download = `${safeName}_${safeCode}.png`;
+      setTimeout(() => {
+        const canvas = qrImg.querySelector('canvas');
+        const img = qrImg.querySelector('img');
+        if (canvas && typeof canvas.toDataURL === 'function') {
+          qrDl.href = canvas.toDataURL('image/png');
+        } else if (img && img.src) {
+          qrDl.href = img.src;
+        } else {
+          qrDl.removeAttribute('href');
+        }
+      }, 120);
+    }
+  }
+
   function renderDockDrawerContent() {
     const code = state.currentDockCode;
     const dock = state.lines.find(l => l.lineCode === code);
@@ -332,31 +415,10 @@ window.SPXApp = (() => {
 
     document.getElementById('drawerDockTeam').value = dock.team || '';
     document.getElementById('drawerDockStd').value = dock.stdHeadcount;
-    document.getElementById('drawerDockWts').value = dock.wtsFmsCode || '';
+    document.getElementById('drawerDockWts').value = dock.wtsFmsCode || dock.wtsId || dock.wts_code || '';
     document.getElementById('drawerDockNote').value = dock.note || '';
 
-    // Render mã QR từ wtsFmsCode
-    const qrBox = document.getElementById('drawerQrBox');
-    const qrImg = document.getElementById('drawerQrImg');
-    const qrLbl = document.getElementById('drawerQrLabel');
-    const qrDl  = document.getElementById('drawerQrDownload');
-    const wtsCode = (dock.wtsFmsCode || '').trim();
-    if (qrBox && qrImg) {
-      qrImg.innerHTML = '';
-      if (wtsCode && typeof QRCode !== 'undefined') {
-        qrBox.classList.remove('hidden');
-        qrLbl.textContent = wtsCode;
-        new QRCode(qrImg, { text: wtsCode, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
-        setTimeout(() => {
-          const canvas = qrImg.querySelector('canvas');
-          const img = qrImg.querySelector('img');
-          qrDl.href = canvas ? canvas.toDataURL('image/png') : (img ? img.src : '#');
-          qrDl.download = `${dock.lineName || code}_${wtsCode}.png`;
-        }, 100);
-      } else {
-        qrBox.classList.add('hidden');
-      }
-    }
+    renderQrBox(dock, code);
 
     const opsFreq = {};
     state.assignments.forEach(a => { if (a.opsId) opsFreq[a.opsId] = (opsFreq[a.opsId] || 0) + 1; });
@@ -365,24 +427,32 @@ window.SPXApp = (() => {
     document.getElementById('drawerStaffWarning').classList.toggle('hidden', !(isOpen && list.length < dock.stdHeadcount));
 
     const editable = window.SPXAuth.canEdit();
-    document.getElementById('drawerStaffList').innerHTML = list.length
+    const listEl = document.getElementById('drawerStaffList');
+    listEl.innerHTML = list.length
       ? list.map(a => {
         const isDup = opsFreq[a.opsId] > 1;
         return `
           <div class="staff-item ${isDup ? 'dup' : ''}">
             <div class="staff-item-info">
-              <strong>${a.opsId}</strong> · ${a.fullName || '?'} (${a.rank || '-'})
+              <strong>${escapeHtml(a.opsId)}</strong> · ${escapeHtml(a.fullName || '?')} (${escapeHtml(a.rank || '-')})
               ${isDup ? '<span class="badge-warn">TRÙNG OPS ID</span>' : ''}<br/>
-              <span class="muted-note">${a.shift} · ${a.team} · ${a.position} ${a.taskSp ? '· ' + a.taskSp : ''}</span>
+              <span class="muted-note">${escapeHtml(a.shift)} · ${escapeHtml(a.team)} · ${escapeHtml(a.position)} ${a.taskSp ? '· ' + escapeHtml(a.taskSp) : ''}</span>
             </div>
             ${editable ? `
               <div class="staff-item-actions">
-                <button class="btn btn-ghost btn-sm" onclick="SPXApp.transferStaff('${a.opsId}', '${code}')">Chuyển</button>
-                <button class="btn btn-danger-outline btn-sm" onclick="SPXApp.removeStaffFromDock('${a.opsId}', '${code}')">Kết thúc</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="transfer" data-ops="${escapeAttr(a.opsId)}" data-code="${escapeAttr(code)}">Chuyển</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" data-action="remove" data-ops="${escapeAttr(a.opsId)}" data-code="${escapeAttr(code)}">Kết thúc</button>
               </div>` : ''}
           </div>`;
       }).join('')
       : '<div class="muted-note">Chưa có nhân sự tại Dock này.</div>';
+
+    listEl.querySelectorAll('[data-action="transfer"]').forEach(btn => {
+      btn.addEventListener('click', () => transferStaff(btn.dataset.ops, btn.dataset.code));
+    });
+    listEl.querySelectorAll('[data-action="remove"]').forEach(btn => {
+      btn.addEventListener('click', () => removeStaffFromDock(btn.dataset.ops, btn.dataset.code));
+    });
 
     window.SPXAuth.applyRoleUI();
   }
@@ -413,7 +483,7 @@ window.SPXApp = (() => {
         showScanPreview(res, false, elapsed);
       } else {
         state.lastScannedStaff = null;
-        box.innerHTML = `<span style="color:#f87171">Cảnh báo: Ops ID "${opsId}" không tồn tại trong DATA_STAFF! (${elapsed}ms)</span>`;
+        box.innerHTML = `<span style="color:#f87171">Cảnh báo: Ops ID "${escapeHtml(opsId)}" không tồn tại trong DATA_STAFF! (${elapsed}ms)</span>`;
       }
     } catch (err) {
       box.textContent = 'Lỗi tra cứu: ' + err.message;
@@ -423,17 +493,20 @@ window.SPXApp = (() => {
   function showScanPreview(staff, fromCache, elapsedMs) {
     state.lastScannedStaff = staff;
     const box = document.getElementById('scanLookupBox');
-    const already = state.assignments.filter(a => a.opsId.toUpperCase() === staff.opsId.toUpperCase());
+    const already = state.assignments.filter(a => String(a.opsId || '').toUpperCase() === String(staff.opsId || '').toUpperCase());
+    const alreadyText = already.length
+      ? ` <span class="badge-warn">Đang ở ${escapeHtml(already.map(x => getDockNameByCode(x.line)).join(', '))}</span>`
+      : '';
     box.innerHTML =
-      `<strong style="color:#34d399">${staff.fullName}</strong> · Rank: <strong>${staff.rank}</strong> ` +
+      `<strong style="color:#34d399">${escapeHtml(staff.fullName)}</strong> · Rank: <strong>${escapeHtml(staff.rank)}</strong> ` +
       `<span class="muted-note">(${fromCache ? 'Cache' : 'API'}: ${elapsedMs}ms)</span>` +
-      (already.length ? ` <span class="badge-warn">Đang ở ${already.map(x => getDockNameByCode(x.line)).join(', ')}</span>` : '');
+      alreadyText;
   }
 
   function addStaffToCurrentDock() {
     if (!state.lastScannedStaff) return toast('Tra cứu Ops ID hợp lệ trước khi bố trí.', true);
     const code = state.currentDockCode;
-    if (state.assignments.some(a => a.opsId.toUpperCase() === state.lastScannedStaff.opsId.toUpperCase())) {
+    if (state.assignments.some(a => String(a.opsId || '').toUpperCase() === String(state.lastScannedStaff.opsId || '').toUpperCase())) {
       toast(`Cảnh báo: ${state.lastScannedStaff.opsId} đang bị bố trí trùng!`, true);
     }
 
@@ -447,7 +520,8 @@ window.SPXApp = (() => {
       line: code,
       position: document.getElementById('assignPos').value,
       taskSp: document.getElementById('assignTask').value,
-      startTime: '', endTime: '',
+      startTime: '',
+      endTime: '',
       status: state.catalogs.assignStatuses[0] || 'Đang làm',
       note: ''
     });
@@ -455,15 +529,20 @@ window.SPXApp = (() => {
     setDirty(true);
     renderFloorAndRightPanel();
     renderDockDrawerContent();
-    window.SPXReport.buildFromState(state);
-    document.getElementById('scanOpsId').value = '';
-    document.getElementById('scanOpsId').focus();
+    if (window.SPXReport && typeof window.SPXReport.buildFromState === 'function') {
+      window.SPXReport.buildFromState(state);
+    }
+    const scanInput = document.getElementById('scanOpsId');
+    scanInput.value = '';
+    scanInput.focus();
   }
 
   function transferStaff(opsId, fromCode) {
     const targetName = prompt(`Nhập tên Dock muốn chuyển ${opsId} tới (VD: Dock 2-2):`);
     if (!targetName) return;
-    const found = state.lines.find(l => (l.lineName || '').toLowerCase() === targetName.trim().toLowerCase() || l.lineCode === targetName.trim().padStart(2, '0'));
+    const normalized = targetName.trim().toLowerCase();
+    const paddedCode = targetName.trim().padStart(2, '0');
+    const found = state.lines.find(l => (l.lineName || '').toLowerCase() === normalized || l.lineCode === paddedCode);
     if (!found) return toast(`Không tìm thấy Dock "${targetName}" trong LINE_CONFIG.`, true);
     const item = state.assignments.find(a => a.opsId === opsId && a.line === fromCode);
     if (!item) return;
@@ -471,7 +550,9 @@ window.SPXApp = (() => {
     setDirty(true);
     renderFloorAndRightPanel();
     renderDockDrawerContent();
-    window.SPXReport.buildFromState(state);
+    if (window.SPXReport && typeof window.SPXReport.buildFromState === 'function') {
+      window.SPXReport.buildFromState(state);
+    }
   }
 
   function removeStaffFromDock(opsId, code) {
@@ -479,7 +560,9 @@ window.SPXApp = (() => {
     setDirty(true);
     renderFloorAndRightPanel();
     renderDockDrawerContent();
-    window.SPXReport.buildFromState(state);
+    if (window.SPXReport && typeof window.SPXReport.buildFromState === 'function') {
+      window.SPXReport.buildFromState(state);
+    }
   }
 
   async function toggleCurrentDockStatus() {
@@ -495,11 +578,12 @@ window.SPXApp = (() => {
 
   async function saveCurrentDockMeta() {
     if (!state.online) return toast('Đang mất kết nối API.', true);
+    const wtsVal = document.getElementById('drawerDockWts').value.trim();
     const update = {
       lineCode: state.currentDockCode,
       team: document.getElementById('drawerDockTeam').value,
       stdHeadcount: Number(document.getElementById('drawerDockStd').value) || 0,
-      wtsFmsCode: document.getElementById('drawerDockWts').value.trim(),
+      wtsFmsCode: wtsVal,
       note: document.getElementById('drawerDockNote').value.trim()
     };
     await pushDockUpdates([update]);
@@ -526,7 +610,7 @@ window.SPXApp = (() => {
     const t0 = performance.now();
     try {
       const res = await window.SPXApi.post({ action: 'updateLines', lines: updates });
-      if (!res.ok) throw new Error(res.error || res.message);
+      if (!res || !res.ok) throw new Error((res && (res.error || res.message)) || 'Lỗi cập nhật Dock');
       state.perf.saveMs = Math.round(performance.now() - t0);
       updatePerfBadge();
       updates.forEach(u => {
@@ -536,7 +620,9 @@ window.SPXApp = (() => {
       setSyncVisual('saved', `✓ Đã lưu Dock (${state.perf.saveMs}ms)`);
       renderFloorAndRightPanel();
       if (state.currentDockCode) renderDockDrawerContent();
-      window.SPXReport.buildFromState(state);
+      if (window.SPXReport && typeof window.SPXReport.buildFromState === 'function') {
+        window.SPXReport.buildFromState(state);
+      }
     } catch (err) {
       setSyncVisual('error', '✕ Lưu Dock thất bại');
       toast('Lỗi lưu Dock: ' + err.message, true);
@@ -560,13 +646,13 @@ window.SPXApp = (() => {
         items: state.assignments
       });
 
-      if (res.conflict) {
+      if (res && res.conflict) {
         setSyncVisual('error', '⚠ Xung đột đồng thời');
         toast('Cảnh báo: Có Admin khác vừa cập nhật dữ liệu trước bạn! Hệ thống đang tải bản mới nhất.', true);
         await refreshAll(false);
         return;
       }
-      if (!res.ok) throw new Error(res.error || res.message);
+      if (!res || !res.ok) throw new Error((res && (res.error || res.message)) || 'Lỗi lưu dữ liệu');
 
       state.perf.saveMs = Math.round(performance.now() - t0);
       updatePerfBadge();
@@ -589,7 +675,7 @@ window.SPXApp = (() => {
         shift: document.getElementById('dashShift').value,
         status: document.getElementById('dashStatus').value
       });
-      if (!d.ok) throw new Error(d.error);
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Lỗi tải Dashboard');
       state.dashboard = d;
       renderDashboard(d);
     } catch (err) {
@@ -599,14 +685,21 @@ window.SPXApp = (() => {
 
   function renderBars(containerId, mapObj) {
     const box = document.getElementById(containerId);
+    if (!box) return;
     const entries = Object.entries(mapObj || {});
-    if (!entries.length) { box.innerHTML = '<span class="muted-note">Chưa có dữ liệu</span>'; return; }
+    if (!entries.length) {
+      box.innerHTML = '<span class="muted-note">Chưa có dữ liệu</span>';
+      return;
+    }
     const max = Math.max(1, ...entries.map(([, v]) => Number(v) || 0));
-    box.innerHTML = entries.map(([k, v]) => `
-      <div class="stat-bar-row">
-        <div class="stat-bar-top"><span>${k}</span><strong>${v}</strong></div>
-        <div class="stat-track"><div class="stat-fill" style="width:${Math.round((v / max) * 100)}%"></div></div>
-      </div>`).join('');
+    box.innerHTML = entries.map(([k, v]) => {
+      const pct = Math.max(0, Math.min(100, Math.round((Number(v) / max) * 100)));
+      return `
+        <div class="stat-bar-row">
+          <div class="stat-bar-top"><span>${escapeHtml(k)}</span><strong>${escapeHtml(v)}</strong></div>
+          <div class="stat-track"><div class="stat-fill" style="width:${pct}%"></div></div>
+        </div>`;
+    }).join('');
   }
 
   function renderDashboard(d) {
@@ -615,12 +708,14 @@ window.SPXApp = (() => {
     const closed45 = lines45.filter(l => l.status === 'Tắt').length;
     const under45 = lines45.filter(l => l.status === 'Mở' && l.reportHeadcount < l.stdHeadcount).length;
 
-    document.getElementById('kpiTotal').textContent = d.kpi.totalHeadcount || 0;
-    document.getElementById('kpiRankSplit').textContent = `${d.byRank.FTE || 0} / ${d.byRank.BPO || 0} / ${d.byRank.OS || 0}`;
+    const kpi = d.kpi || {};
+    const byRank = d.byRank || {};
+    document.getElementById('kpiTotal').textContent = kpi.totalHeadcount || 0;
+    document.getElementById('kpiRankSplit').textContent = `${byRank.FTE || 0} / ${byRank.BPO || 0} / ${byRank.OS || 0}`;
     document.getElementById('kpiOpen').textContent = open45;
     document.getElementById('kpiClosed').textContent = closed45;
     document.getElementById('kpiUnder').textContent = under45;
-    document.getElementById('kpiDup').textContent = d.kpi.duplicateCount || 0;
+    document.getElementById('kpiDup').textContent = kpi.duplicateCount || 0;
 
     const p1Hc = lines45.filter(l => Number(l.lineCode) <= 21).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
     const p2Hc = lines45.filter(l => Number(l.lineCode) >= 22).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
@@ -631,7 +726,7 @@ window.SPXApp = (() => {
     renderBars('dashTaskBox', d.byTaskSp);
 
     document.getElementById('dashDupBox').innerHTML = (d.duplicateOps || []).length
-      ? d.duplicateOps.map(x => `<span class="badge-warn">${x.opsId} (${x.occurrences} lần)</span>`).join('')
+      ? d.duplicateOps.map(x => `<span class="badge-warn">${escapeHtml(x.opsId)} (${escapeHtml(x.occurrences)} lần)</span>`).join('')
       : '<span class="muted-note">Không phát hiện Ops ID trùng.</span>';
   }
 
@@ -641,10 +736,13 @@ window.SPXApp = (() => {
     const rank = document.getElementById('staffRankFilter').value;
     try {
       const res = await window.SPXApi.get({
-        action: 'searchStaff', q, rank: rank === 'Tất cả' ? '' : rank,
-        page, pageSize: window.SPX_CONFIG.STAFF_PAGE_SIZE
+        action: 'searchStaff',
+        q,
+        rank: rank === 'Tất cả' ? '' : rank,
+        page,
+        pageSize: window.SPX_CONFIG.STAFF_PAGE_SIZE
       });
-      if (!res.ok) throw new Error(res.error || 'Lỗi truy vấn DATA_STAFF');
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Lỗi truy vấn DATA_STAFF');
 
       state.staffLoadedOnce = true;
       state.staffPage = res.page || 1;
@@ -655,14 +753,25 @@ window.SPXApp = (() => {
         `Tổng kho DATA_STAFF: ${res.totalAll || res.total} nhân viên · Khớp bộ lọc: ${res.total} nhân viên`;
 
       const editable = window.SPXAuth.canEdit();
-      document.getElementById('staffTableBody').innerHTML = (res.items || []).length
-        ? res.items.map(s => `
+      const tbody = document.getElementById('staffTableBody');
+      const items = res.items || [];
+      tbody.innerHTML = items.length
+        ? items.map((s, idx) => `
           <tr>
-            <td><strong>${s.opsId}</strong></td><td>${s.fullName}</td><td>${s.rank}</td>
-            <td>${s.unit || ''}</td><td>${s.status || ''}</td><td>${s.note || ''}</td>
-            ${editable ? `<td><button class="btn btn-ghost btn-sm" onclick='SPXApp.openStaffModal(${JSON.stringify(s)})'>Sửa</button></td>` : ''}
+            <td><strong>${escapeHtml(s.opsId)}</strong></td>
+            <td>${escapeHtml(s.fullName)}</td>
+            <td>${escapeHtml(s.rank)}</td>
+            <td>${escapeHtml(s.unit || '')}</td>
+            <td>${escapeHtml(s.status || '')}</td>
+            <td>${escapeHtml(s.note || '')}</td>
+            ${editable ? `<td><button type="button" class="btn btn-ghost btn-sm" data-edit-staff="${idx}">Sửa</button></td>` : ''}
           </tr>`).join('')
         : '<tr><td colspan="7" class="muted-note">Không tìm thấy nhân viên phù hợp.</td></tr>';
+
+      tbody.querySelectorAll('[data-edit-staff]').forEach(btn => {
+        const idx = Number(btn.dataset.editStaff);
+        btn.addEventListener('click', () => openStaffModal(items[idx]));
+      });
 
       document.getElementById('staffPageInfo').textContent = `Trang ${state.staffPage} / ${state.staffTotalPages}`;
       document.getElementById('staffPrevBtn').disabled = state.staffPage <= 1;
@@ -686,7 +795,10 @@ window.SPXApp = (() => {
     document.getElementById('smNote').value = staff ? (staff.note || '') : '';
     document.getElementById('staffModal').classList.remove('hidden');
   }
-  function closeStaffModal() { document.getElementById('staffModal').classList.add('hidden'); }
+
+  function closeStaffModal() {
+    document.getElementById('staffModal').classList.add('hidden');
+  }
 
   async function submitStaffModal() {
     const payload = {
@@ -701,7 +813,7 @@ window.SPXApp = (() => {
     if (!payload.opsId || !payload.fullName) return toast('Nhập đủ Ops ID và Họ tên.', true);
     try {
       const res = await window.SPXApi.post(payload);
-      if (!res.ok) throw new Error(res.error || res.message);
+      if (!res || !res.ok) throw new Error((res && (res.error || res.message)) || 'Lỗi lưu nhân viên');
       window.SPXCache.putStaff(payload);
       toast('Đã lưu nhân viên vào DATA_STAFF.');
       closeStaffModal();
@@ -722,7 +834,10 @@ window.SPXApp = (() => {
       if (state.pendingConfirmCb) await state.pendingConfirmCb();
     };
   }
-  function closeConfirmModal() { document.getElementById('confirmModal').classList.add('hidden'); }
+
+  function closeConfirmModal() {
+    document.getElementById('confirmModal').classList.add('hidden');
+  }
 
   function bindEvents() {
     document.getElementById('authForm').addEventListener('submit', handleLogin);
@@ -743,17 +858,35 @@ window.SPXApp = (() => {
         const view = btn.dataset.view;
         document.getElementById('view-' + view).classList.add('active');
         if (view === 'staff' && !state.staffLoadedOnce) searchStaffPage(1);
-        if (view === 'report') window.SPXReport.refreshReport();
-        if (view === 'accounts') { window.SPXAdmin.loadAccounts(); window.SPXAdmin.loadAuditLog(); }
+        if (view === 'report' && window.SPXReport && typeof window.SPXReport.refreshReport === 'function') {
+          window.SPXReport.refreshReport();
+        }
+        if (view === 'accounts' && window.SPXAdmin) {
+          window.SPXAdmin.loadAccounts();
+          window.SPXAdmin.loadAuditLog();
+        }
       });
     });
 
-    document.getElementById('floorSearch').addEventListener('input', e => { state.floorSearch = e.target.value.trim(); renderFloorAndRightPanel(); });
+    document.getElementById('floorSearch').addEventListener('input', e => {
+      state.floorSearch = e.target.value.trim();
+      renderFloorAndRightPanel();
+    });
     document.getElementById('floorShiftFilter').addEventListener('change', renderFloorAndRightPanel);
     document.getElementById('floorTeamFilter').addEventListener('change', renderFloorAndRightPanel);
     document.getElementById('teamPanelSearch').addEventListener('input', renderRightTeamPanel);
-    document.getElementById('scanOpsId').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); lookupDrawerOpsId(); } });
-    document.getElementById('staffSearchQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchStaffPage(1); } });
+    document.getElementById('scanOpsId').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        lookupDrawerOpsId();
+      }
+    });
+    document.getElementById('staffSearchQuery').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        searchStaffPage(1);
+      }
+    });
     document.getElementById('staffPrevBtn').addEventListener('click', () => searchStaffPage(state.staffPage - 1));
     document.getElementById('staffNextBtn').addEventListener('click', () => searchStaffPage(state.staffPage + 1));
 
@@ -766,10 +899,25 @@ window.SPXApp = (() => {
   });
 
   return {
-    getState, getDockNameByCode, toast, refreshAll, loadDashboard,
-    openDockDrawer, closeDockDrawer, lookupDrawerOpsId, addStaffToCurrentDock,
-    transferStaff, removeStaffFromDock, toggleCurrentDockStatus, saveCurrentDockMeta,
-    confirmBulkToggle, searchStaffPage, clearLocalStaffCache, openStaffModal, closeStaffModal,
-    submitStaffModal, closeConfirmModal
+    getState,
+    getDockNameByCode,
+    toast,
+    refreshAll,
+    loadDashboard,
+    openDockDrawer,
+    closeDockDrawer,
+    lookupDrawerOpsId,
+    addStaffToCurrentDock,
+    transferStaff,
+    removeStaffFromDock,
+    toggleCurrentDockStatus,
+    saveCurrentDockMeta,
+    confirmBulkToggle,
+    searchStaffPage,
+    clearLocalStaffCache,
+    openStaffModal,
+    closeStaffModal,
+    submitStaffModal,
+    closeConfirmModal
   };
 })();
