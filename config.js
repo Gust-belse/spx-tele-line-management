@@ -19,7 +19,7 @@ window.SPX_CONFIG = Object.freeze({
   COPYRIGHT: '© 2026 Phan Thành Đạt. All rights reserved.',
 
   // Dán đúng 1 lần URL Web App (/exec) đã triển khai ở Chương 2 / V2.1 vào đây:
-  API_URL: 'https://script.google.com/macros/s/THAY_URL_EXEC_CUA_BAN_VAO_DAY/exec',
+  API_URL: 'https://script.google.com/macros/s/AKfycbw65MjpZtgCDKDJrYgTu6rMLuMwb6VqeyMIrEK7XvNxOQfbCr-IPsjvHlBkW-RjS7uGcA/exec',
 
   // Bố cục 40 Dock bắt buộc: 4 hàng x 10 Dock, 2 băng chuyền trung tâm hướng về CBS
   // Mã định danh nội bộ '01'..'40' giữ cố định để không mất liên kết dữ liệu & lịch sử cũ.
