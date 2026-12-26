@@ -75,26 +75,15 @@ window.SPXReport = (() => {
     // Tổng đội xả: số nhân sự thuộc đội Quét Inbounb / đội xả chính (hoặc toàn bộ nhân sự đang gắn Dock)
     const unloadTeamCount = uniqueList.filter(r => r.line && Number(r.line) >= 1 && Number(r.line) <= 40).length;
 
-    // Khối 1: Tổng hợp vị trí từ CONFIG (gộp Quét chính + Xuống tải -> Scan & xuống tải)
-    const rawPositions = (appState.catalogs && appState.catalogs.positions) || [];
-    const groupedPositions = [];
-    let addedScanUnload = false;
-    rawPositions.forEach(p => {
-      if (p === 'Quét chính' || p === 'Xuống tải') {
-        if (!addedScanUnload) { groupedPositions.push('Scan & xuống tải'); addedScanUnload = true; }
-      } else {
-        groupedPositions.push(p);
-      }
-    });
-    if (!addedScanUnload) groupedPositions.unshift('Scan & xuống tải');
+  // Khối 1: Tổng hợp vị trí từ CONFIG (tách riêng Quét chính và Xuống tải)
+  const rawPositions = (appState.catalogs && appState.catalogs.positions) || [];
+  const groupedPositions = rawPositions.slice();
 
-    const posStats = {};
-    groupedPositions.forEach(p => { posStats[p] = { FTE: 0, BPO: 0, OS: 0, total: 0 }; });
+  const posStats = {};
+  groupedPositions.forEach(p => { posStats[p] = { FTE: 0, BPO: 0, OS: 0, total: 0 }; });
 
-    uniqueList.forEach(r => {
-      let posKey = (r.position === 'Quét chính' || r.position === 'Xuống tải')
-        ? 'Scan & xuống tải'
-        : (r.position || 'Khác');
+  uniqueList.forEach(r => {
+    let posKey = r.position || 'Khác';
       if (!posStats[posKey]) posStats[posKey] = { FTE: 0, BPO: 0, OS: 0, total: 0 };
       const rk = (r.rank || '').toUpperCase();
       if (rk === 'FTE' || rk === 'BPO' || rk === 'OS') posStats[posKey][rk]++;
