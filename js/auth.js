@@ -63,7 +63,10 @@ window.SPXAuth = (() => {
     const footer = document.getElementById('appFooter');
     if (!footer) return false;
     const txt = footer.textContent || '';
-    return txt.includes(window.SPX_CONFIG.DEVELOPED_BY) && txt.includes(window.SPX_CONFIG.COPYRIGHT);
+    const cfg = window.SPX_CONFIG || {};
+    const devBy = cfg.DEVELOPED_BY || 'Developed by Phan Thành Đạt';
+    const copyright = cfg.COPYRIGHT || '© 2026 Phan Thành Đạt. All rights reserved.';
+    return txt.includes(devBy) && txt.includes(copyright);
   }
 
   return { getSession, saveSession, clearSession, getRole, canEdit, isSuperAdmin, applyRoleUI, verifyDomCopyright };
