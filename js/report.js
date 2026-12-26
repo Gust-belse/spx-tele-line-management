@@ -72,8 +72,12 @@ window.SPXReport = (() => {
     const lines40 = (appState.lines || []).filter(l => Number(l.lineCode) >= 1 && Number(l.lineCode) <= 40);
     const runningDocks = new Set(lines40.filter(l => l.status === 'Mở').map(l => l.lineCode)).size;
 
-    // Tổng đội xả: số nhân sự thuộc đội Quét Inbounb / đội xả chính (hoặc toàn bộ nhân sự đang gắn Dock)
-    const unloadTeamCount = uniqueList.filter(r => r.line && Number(r.line) >= 1 && Number(r.line) <= 40).length;
+    // Tổng đội xả: số Dock (1-40) có bố trí ít nhất 1 nhân sự "Quét chính"
+const unloadTeamCount = new Set(
+  uniqueList
+    .filter(r => r.line && Number(r.line) >= 1 && Number(r.line) <= 40 && (r.position || '').trim() === 'Quét chính')
+    .map(r => Number(r.line))
+).size;
 
   // Khối 1: Tổng hợp vị trí từ CONFIG (tách riêng Quét chính và Xuống tải)
   const rawPositions = (appState.catalogs && appState.catalogs.positions) || [];
