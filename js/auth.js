@@ -1,21 +1,25 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.0 | Module: js/auth.js
+ * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/auth.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
- * Quản lý phiên xác thực (sessionStorage) & kiểm tra toàn vẹn bản quyền DOM.
+ * Quản lý phiên đăng nhập (Viewer / Admin Edit / Super Admin) & bảo vệ bản quyền.
  * ============================================================================
  */
 
 window.SPXAuth = (() => {
-  const SESSION_KEY = 'spx_v2_session';
+  const SESSION_KEY = 'spx_v21_session';
 
   function getSession() {
     try {
       const raw = sessionStorage.getItem(SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      if (s.expiresAt && Date.now() > Number(s.expiresAt)) {
+        clearSession();
+        return null;
+      }
+      return s;
+    } catch (_) { return null; }
   }
 
   function saveSession(data) {
@@ -26,42 +30,41 @@ window.SPXAuth = (() => {
     sessionStorage.removeItem(SESSION_KEY);
   }
 
-  function isAdmin() {
+  function getRole() {
     const s = getSession();
-    return Boolean(s && String(s.role || '').toUpperCase() === 'ADMIN');
+    return s ? String(s.role || 'VIEWER').toUpperCase() : 'VIEWER';
   }
 
-  /**
-   * Áp dụng ẩn/khóa UI theo vai trò (lớp kiểm tra chính vẫn nằm tại API server).
-   */
+  function canEdit() {
+    const r = getRole();
+    return r === 'ADMIN_EDIT' || r === 'SUPER_ADMIN';
+  }
+
+  function isSuperAdmin() {
+    return getRole() === 'SUPER_ADMIN';
+  }
+
   function applyRoleUI() {
-    const admin = isAdmin();
-    document.querySelectorAll('.admin-only').forEach(el => {
-      el.classList.toggle('hidden', !admin);
-    });
-    document.querySelectorAll('.admin-input').forEach(el => {
-      el.disabled = !admin;
-    });
+    const editable = canEdit();
+    const superAdmin = isSuperAdmin();
+    document.querySelectorAll('.edit-only').forEach(el => el.classList.toggle('hidden', !editable));
+    document.querySelectorAll('.edit-input').forEach(el => { el.disabled = !editable; });
+    document.querySelectorAll('.super-only').forEach(el => el.classList.toggle('hidden', !superAdmin));
+
     const badge = document.getElementById('roleBadge');
-    if (badge) {
-      const s = getSession();
-      badge.textContent = admin ? `ADMIN · ${s.user}` : `VIEWER · ${s ? s.user : ''}`;
+    const s = getSession();
+    if (badge && s) {
+      const labelMap = { SUPER_ADMIN: 'SUPER ADMIN', ADMIN_EDIT: 'ADMIN EDIT', VIEWER: 'VIEWER' };
+      badge.textContent = `${labelMap[getRole()] || getRole()} · ${s.username}`;
     }
   }
 
-  /**
-   * Kiểm tra toàn vẹn bản quyền bắt buộc trên DOM (không cho phép ẩn/xóa).
-   */
   function verifyDomCopyright() {
     const footer = document.getElementById('appFooter');
     if (!footer) return false;
     const txt = footer.textContent || '';
-    return (
-      txt.includes(window.SPX_CONFIG.SYSTEM_NAME) &&
-      txt.includes(window.SPX_CONFIG.DEVELOPED_BY) &&
-      txt.includes(window.SPX_CONFIG.COPYRIGHT)
-    );
+    return txt.includes(window.SPX_CONFIG.DEVELOPED_BY) && txt.includes(window.SPX_CONFIG.COPYRIGHT);
   }
 
-  return { getSession, saveSession, clearSession, isAdmin, applyRoleUI, verifyDomCopyright };
+  return { getSession, saveSession, clearSession, getRole, canEdit, isSuperAdmin, applyRoleUI, verifyDomCopyright };
 })();

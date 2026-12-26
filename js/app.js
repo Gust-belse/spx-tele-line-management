@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * SPX – TELE LINE MANAGEMENT V2.0 | Module: js/app.js
+ * SPX – TELE LINE MANAGEMENT V2.1 | Module: js/app.js
  * Developed by Phan Thành Đạt | © 2026 Phan Thành Đạt. All rights reserved.
- * Điều phối toàn bộ ứng dụng: Xác thực, Sơ đồ 40 Tele, Bố trí nhân sự,
- * Bảng đội bên phải, Dashboard, Data Staff phân trang & Đồng bộ chống trùng.
+ * Điều phối trung tâm: Login server-side, 40 Dock, Scan <300ms, Concurrency Lock,
+ * Draft khi mất mạng & đo hiệu năng thực tế.
  * ============================================================================
  */
 
@@ -15,15 +15,25 @@ window.SPXApp = (() => {
     assignments: [],
     filteredAssignments: [],
     dashboard: null,
+    revision: '',
     floorSearch: '',
-    currentTeleCode: null,
+    currentDockCode: null,
     dirty: false,
     online: true,
     staffPage: 1,
     staffTotalPages: 1,
+    staffLoadedOnce: false,
     pendingConfirmCb: null,
-    lastScannedStaff: null
+    lastScannedStaff: null,
+    perf: { scanMs: null, saveMs: null }
   };
+
+  function getState() { return state; }
+
+  function getDockNameByCode(code) {
+    const found = state.lines.find(l => l.lineCode === code);
+    return (found && found.lineName) ? found.lineName : (code || '—');
+  }
 
   function toast(msg, isErr = false) {
     const box = document.getElementById('toastBox');
@@ -34,10 +44,30 @@ window.SPXApp = (() => {
     setTimeout(() => el.remove(), 4500);
   }
 
+  function updatePerfBadge() {
+    const el = document.getElementById('perfBadge');
+    if (!el) return;
+    const s1 = state.perf.scanMs !== null ? `${state.perf.scanMs}ms` : '--';
+    const s2 = state.perf.saveMs !== null ? `${state.perf.saveMs}ms` : '--';
+    el.textContent = `Scan: ${s1} · Save: ${s2}`;
+  }
+
+  function setSyncVisual(mode, text) {
+    const el = document.getElementById('syncStateBadge');
+    if (!el) return;
+    el.className = `sync-badge ${mode}`;
+    el.textContent = text;
+  }
+
   function setDirty(flag) {
     state.dirty = flag;
-    const badge = document.getElementById('dirtyBadge');
-    if (badge) badge.classList.toggle('hidden', !flag);
+    if (flag) {
+      window.SPXCache.saveDraft(state.assignments, state.revision);
+      setSyncVisual('dirty', '● Có thay đổi chưa lưu (đã lưu nháp cục bộ)');
+    } else {
+      window.SPXCache.clearDraft();
+      setSyncVisual('saved', '✓ Đã lưu lên Google Sheets');
+    }
   }
 
   function setOnlineStatus(isOnline, detail = '') {
@@ -48,7 +78,7 @@ window.SPXApp = (() => {
       b.textContent = isOnline ? '● API Online' : '● Mất kết nối API';
     }
     if (!isOnline) {
-      addBanner('offline-banner', 'err', `Mất kết nối API (${detail}). Hệ thống tạm khóa ghi đè để bảo vệ dữ liệu thật.`);
+      addBanner('offline-banner', 'err', `Mất kết nối API (${detail}). Dữ liệu đang nhập đã được giữ an toàn cục bộ, chặn ghi đè lên Sheets.`);
     } else {
       removeBanner('offline-banner');
     }
@@ -64,10 +94,7 @@ window.SPXApp = (() => {
     stack.appendChild(div);
   }
 
-  function removeBanner(id) {
-    const el = document.getElementById(id);
-    if (el) el.remove();
-  }
+  function removeBanner(id) { const el = document.getElementById(id); if (el) el.remove(); }
 
   function fillSelect(id, list, includeAll = false, allLabel = 'Tất cả') {
     const el = document.getElementById(id);
@@ -77,81 +104,42 @@ window.SPXApp = (() => {
     el.innerHTML = opts.join('');
   }
 
-  /* ===================== XÁC THỰC & KHỞI TẠO ===================== */
-  function bindEvents() {
-    document.getElementById('authForm').addEventListener('submit', handleLogin);
-    document.getElementById('btnLogout').addEventListener('click', () => {
-      window.SPXAuth.clearSession();
-      location.reload();
-    });
-    document.getElementById('btnRefreshAll').addEventListener('click', () => refreshAll(true));
-    document.getElementById('btnSaveAllStaff').addEventListener('click', saveAllStaffAndSnapshot);
-
-    const gfxSel = document.getElementById('gfxModeSelect');
-    const savedGfx = localStorage.getItem('spx_v2_gfx_mode') || 'full';
-    gfxSel.value = savedGfx;
-    window.SPXConveyor.setGraphicsMode(savedGfx);
-    gfxSel.addEventListener('change', e => window.SPXConveyor.setGraphicsMode(e.target.value));
-
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.nav-btn, .view-panel').forEach(el => el.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById('view-' + btn.dataset.view).classList.add('active');
-      });
-    });
-
-    document.getElementById('floorSearch').addEventListener('input', e => {
-      state.floorSearch = e.target.value.trim();
-      renderFloorAndRightPanel();
-    });
-    document.getElementById('floorShiftFilter').addEventListener('change', renderFloorAndRightPanel);
-    document.getElementById('floorTeamFilter').addEventListener('change', renderFloorAndRightPanel);
-    document.getElementById('teamPanelSearch').addEventListener('input', renderRightTeamPanel);
-
-    document.getElementById('scanOpsId').addEventListener('keydown', e => {
-      if (e.key === 'Enter') { e.preventDefault(); lookupDrawerOpsId(); }
-    });
-
-    document.getElementById('staffPrevBtn').addEventListener('click', () => searchStaffPage(state.staffPage - 1));
-    document.getElementById('staffNextBtn').addEventListener('click', () => searchStaffPage(state.staffPage + 1));
-
-    window.SPXConveyor.bindVisibilityOptimization();
-  }
-
+  /* ===================== ĐĂNG NHẬP & ĐĂNG XUẤT ===================== */
   async function handleLogin(e) {
     e.preventDefault();
-    const apiUrl = document.getElementById('authApiUrl').value.trim();
-    const user = document.getElementById('authUser').value.trim();
-    const token = document.getElementById('authToken').value.trim();
+    const username = document.getElementById('loginUsername').value.trim().toUpperCase();
+    const password = document.getElementById('loginPassword').value;
     const errEl = document.getElementById('authError');
+    const btn = document.getElementById('btnLogin');
     errEl.classList.add('hidden');
+    btn.disabled = true;
+    btn.textContent = 'Đang xác thực...';
 
     try {
-      // 1. Thử xác thực qua endpoint authCheck (nếu MAN đã kích hoạt module 06_AuthAndStaffApi.gs)
-      let role = 'VIEWER';
-      let verifiedByServer = false;
-      const health = await window.SPXApi.get({ action: 'health', authUser: user, authToken: token }, apiUrl);
-      if (!health || !health.ok) throw new Error((health && health.error) || 'API không phản hồi hợp lệ');
+      const res = await window.SPXApi.post({ action: 'login', username, password }, 0);
+      if (!res || !res.ok) throw new Error((res && (res.message || res.error)) || 'Sai tài khoản hoặc mật khẩu');
 
-      if (health.auth && health.auth.enforced) {
-        if (!health.auth.authenticated) {
-          throw new Error(health.auth.message || 'Xác thực thất bại tại API. Vui lòng kiểm tra mã truy cập.');
-        }
-        role = health.auth.role || 'VIEWER';
-        verifiedByServer = true;
-      } else {
-        // Khi Chương 2 chưa cài patch RBAC server-side -> chỉ cho phép vào chế độ VIEWER để tránh lộ quyền ghi công khai
-        role = token ? 'ADMIN' : 'VIEWER';
-        verifiedByServer = false;
-      }
-
-      window.SPXAuth.saveSession({ apiUrl, user, token, role, verifiedByServer });
+      window.SPXAuth.saveSession({
+        username: res.user.username,
+        fullName: res.user.fullName,
+        role: res.user.role,
+        sessionToken: res.sessionToken,
+        expiresAt: res.expiresAt
+      });
       enterApp();
     } catch (err) {
-      errEl.textContent = 'Không thể đăng nhập: ' + err.message;
+      errEl.textContent = err.message;
       errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Đăng nhập hệ thống';
     }
+  }
+
+  async function handleLogout() {
+    try { await window.SPXApi.post({ action: 'logout' }, 0); } catch (_) {}
+    window.SPXAuth.clearSession();
+    location.reload();
   }
 
   async function enterApp() {
@@ -160,27 +148,20 @@ window.SPXApp = (() => {
     window.SPXAuth.applyRoleUI();
 
     const today = new Date().toISOString().slice(0, 10);
-    document.getElementById('csDate').value = today;
+    document.getElementById('repDate').value = today;
     document.getElementById('histMonth').value = today.slice(0, 7);
-    const sess = window.SPXAuth.getSession();
-    if (sess && sess.user) document.getElementById('csUser').value = sess.user;
-
-    if (sess && !sess.verifiedByServer) {
-      addBanner('auth-warn', 'warn',
-        'Cảnh báo bảo mật: API Chương 2 hiện chưa bật kiểm tra quyền Admin/Viewer ở phía server. Hãy triển khai gas_patch_optional/06_AuthAndStaffApi.gs sau khi MAN phê duyệt trước khi công khai.');
-    }
 
     if (!window.SPXAuth.verifyDomCopyright()) {
-      addBanner('cp-dom-warn', 'err', 'CẢNH BÁO BẢN QUYỀN: Phát hiện chỉnh sửa thông tin bản quyền giao diện.');
+      addBanner('cp-dom-warn', 'err', 'CẢNH BÁO BẢN QUYỀN: Phát hiện chỉnh sửa bản quyền giao diện.');
     }
-
     await loadConfigAndInit();
   }
 
+  /* ===================== TẢI DỮ LIỆU & ĐỒNG BỘ ===================== */
   async function loadConfigAndInit() {
     try {
       const cfg = await window.SPXApi.get({ action: 'config' });
-      if (!cfg.ok) throw new Error(cfg.error || 'Lỗi đọc CONFIG');
+      if (!cfg.ok) throw new Error(cfg.error || 'Lỗi tải CONFIG');
       state.settings = cfg.settings || {};
       state.catalogs = cfg.catalogs || state.catalogs;
 
@@ -190,101 +171,88 @@ window.SPXApp = (() => {
       fillSelect('dashStatus', state.catalogs.assignStatuses, true, 'Tất cả trạng thái');
       fillSelect('histShift', state.catalogs.shifts, true, 'Tất cả ca');
       fillSelect('histTeam', state.catalogs.teams, true, 'Tất cả đội');
-      fillSelect('csShift', state.catalogs.shifts, false);
+      fillSelect('repShift', state.catalogs.shifts, true, 'Tất cả ca');
       fillSelect('assignShift', state.catalogs.shifts, false);
       fillSelect('assignTeam', state.catalogs.teams, false);
       fillSelect('assignPos', state.catalogs.positions, false);
       fillSelect('assignTask', state.catalogs.tasksSp, false);
-      fillSelect('drawerLineTeam', ['', ...state.catalogs.teams], false);
+      fillSelect('drawerDockTeam', ['', ...state.catalogs.teams], false);
       fillSelect('staffRankFilter', state.catalogs.ranks, true, 'Tất cả Rank');
       fillSelect('smRank', state.catalogs.ranks, false);
       fillSelect('smStatus', state.catalogs.staffStatuses, false);
 
-      document.getElementById('csCot').innerHTML =
-        '<option value="">-- Không chọn --</option>' +
+      document.getElementById('cotMilestoneSelect').innerHTML =
+        '<option value="">-- Chọn mốc COT --</option>' +
         state.catalogs.cotMilestones.map(v => `<option value="${v}">${v}</option>`).join('');
 
       const cpOk = cfg.copyrightCheck && cfg.copyrightCheck.valid;
       document.getElementById('aboutCopyrightStatus').textContent = cpOk ? 'HỢP LỆ (Đã xác minh)' : 'CẢNH BÁO SAI LỆCH';
-      if (!cpOk) {
-        addBanner('cp-api-warn', 'err', 'CẢNH BÁO BẢN QUYỀN TỪ DATABASE: ' + (cfg.copyrightCheck.alerts || []).join(' '));
-      }
 
       setOnlineStatus(true);
       await refreshAll(false);
+
+      // Khôi phục bản nháp nếu lần trước rớt mạng khi đang nhập
+      const draft = window.SPXCache.loadDraft();
+      if (draft && Array.isArray(draft.assignments) && window.SPXAuth.canEdit()) {
+        addBanner('draft-recover', 'warn',
+          `Phát hiện bản nháp chưa lưu từ ${draft.savedAt}. Bấm "Lưu dữ liệu nhân viên" nếu muốn tiếp tục đồng bộ.`);
+      }
     } catch (err) {
       setOnlineStatus(false, err.message);
-      toast('Lỗi tải cấu hình: ' + err.message, true);
+      toast('Lỗi khởi tạo: ' + err.message, true);
     }
   }
 
   async function refreshAll(notify = false) {
     try {
-      const [linesRes, assignRes, dashRes] = await Promise.all([
-        window.SPXApi.get({ action: 'lines' }),
-        window.SPXApi.get({ action: 'assignments' }),
-        window.SPXApi.get({
-          action: 'dashboard',
-          date: document.getElementById('dashDate').value,
-          shift: document.getElementById('dashShift').value,
-          status: document.getElementById('dashStatus').value
-        })
-      ]);
-      if (!linesRes.ok || !assignRes.ok || !dashRes.ok) throw new Error('API trả về lỗi khi tải dữ liệu');
+      // Đọc gom theo lô (1 request bootstrap thay vì 3 request nếu server hỗ trợ V2.1)
+      let linesRes, assignRes, dashRes;
+      const bootRes = await window.SPXApi.get({ action: 'bootstrap' });
+      if (bootRes && bootRes.ok && bootRes.lines && bootRes.assignments) {
+        linesRes = { ok: true, lines: bootRes.lines };
+        assignRes = { ok: true, items: bootRes.assignments, revision: bootRes.revision };
+        dashRes = bootRes.dashboard;
+      } else {
+        [linesRes, assignRes, dashRes] = await Promise.all([
+          window.SPXApi.get({ action: 'lines' }),
+          window.SPXApi.get({ action: 'assignments' }),
+          window.SPXApi.get({ action: 'dashboard' })
+        ]);
+      }
 
       state.lines = linesRes.lines || [];
       state.assignments = assignRes.items || [];
+      state.revision = assignRes.revision || '';
       state.dashboard = dashRes;
 
-      // Đối chiếu bắt buộc 40 Tele vs 45 Line thực tế từ Database (KHÔNG tự xóa)
-      checkLineDiscrepancy();
+      // Nạp ngay các nhân sự đang vận hành vào cache cục bộ để scan tức thì
+      window.SPXCache.putStaffBatch(state.assignments.filter(a => a.opsId && a.fullName));
 
       setOnlineStatus(true);
       setDirty(false);
-      document.getElementById('lastSyncText').textContent = `Cập nhật: ${dashRes.generatedAt || new Date().toLocaleTimeString('vi-VN')}`;
+      document.getElementById('lastSyncText').textContent = `Cập nhật: ${(dashRes && dashRes.generatedAt) || new Date().toLocaleTimeString('vi-VN')}`;
 
       renderFloorAndRightPanel();
-      renderDashboard(dashRes);
-      window.SPXReport.buildReport(dashRes);
-      if (state.currentTeleCode) renderTeleDrawerContent();
-      if (notify) toast('Đã đồng bộ dữ liệu mới nhất từ Database.');
+      if (dashRes) renderDashboard(dashRes);
+      window.SPXReport.buildFromState(state);
+      if (state.currentDockCode) renderDockDrawerContent();
+      if (notify) toast('Đã đồng bộ dữ liệu mới nhất.');
     } catch (err) {
       setOnlineStatus(false, err.message);
       toast('Mất kết nối API: ' + err.message, true);
     }
   }
 
-  function checkLineDiscrepancy() {
-    const required = window.SPX_CONFIG.TELE_LAYOUT.TOTAL_REQUIRED_TELE;
-    const totalDb = state.lines.length;
-    const extra = state.lines.filter(l => Number(l.lineCode) > required);
-    const line21 = state.lines.find(l => l.lineCode === '21');
-
-    if (totalDb !== required || (line21 && line21.zone === 'Tele Phase 1')) {
-      const notes = [];
-      if (totalDb !== required) {
-        notes.push(`Database LINE_CONFIG hiện có ${totalDb} Line (dư ${extra.length} Line: ${extra.map(x => x.lineCode).join(', ')}) so với cấu trúc 40 Tele chuẩn.`);
-      }
-      if (line21 && line21.zone === 'Tele Phase 1') {
-        notes.push(`Line 21 đang ghi "Tele Phase 1" trên Sheet nhưng thuộc Hàng 3 (Phase 2) trên sơ đồ 40 Tele.`);
-      }
-      addBanner('line-discrepancy-banner', 'warn',
-        `BÁO CÁO SAI LỆCH CHO MAN: ${notes.join(' ')} Hệ thống giữ nguyên dữ liệu gốc (không tự xóa) và hiển thị đúng 40 Tele (01–40).`);
-    }
-  }
-
-  /* ===================== SƠ ĐỒ 40 TELE & BẢNG ĐỘI BÊN PHẢI ===================== */
+  /* ===================== SƠ ĐỒ 40 DOCK & BẢNG ĐỘI BÊN PHẢI ===================== */
   function renderFloorAndRightPanel() {
     const shiftF = document.getElementById('floorShiftFilter').value;
     const teamF = document.getElementById('floorTeamFilter').value;
-
     state.filteredAssignments = state.assignments.filter(a => {
       if (shiftF !== 'Tất cả' && a.shift !== shiftF) return false;
       if (teamF !== 'Tất cả' && a.team !== teamF) return false;
       return true;
     });
-
-    window.SPXConveyor.render40Tele(state, openTeleDrawer);
+    window.SPXConveyor.render40Docks(state, openDockDrawer);
     renderRightTeamPanel();
   }
 
@@ -295,17 +263,17 @@ window.SPXApp = (() => {
 
     let totalUnique = new Set();
     const cardsHtml = teams.map(team => {
-      const teamLines = lines40.filter(l => l.team === team);
+      const teamDocks = lines40.filter(l => l.team === team);
       const teamStaff = state.filteredAssignments.filter(a => a.team === team && a.opsId);
       const uniqueOps = new Set(teamStaff.map(a => a.opsId));
       uniqueOps.forEach(id => totalUnique.add(id));
 
-      const openCount = teamLines.filter(l => l.status === 'Mở').length;
-      const offCount = teamLines.filter(l => l.status === 'Tắt').length;
+      const openCount = teamDocks.filter(l => l.status === 'Mở').length;
+      const offCount = teamDocks.filter(l => l.status === 'Tắt').length;
 
       if (q) {
         const match = team.toLowerCase().includes(q) ||
-          teamLines.some(l => l.lineCode.includes(q)) ||
+          teamDocks.some(l => (l.lineName || '').toLowerCase().includes(q)) ||
           teamStaff.some(a => (a.opsId || '').toLowerCase().includes(q) || (a.fullName || '').toLowerCase().includes(q));
         if (!match) return '';
       }
@@ -318,86 +286,83 @@ window.SPXApp = (() => {
             <span class="badge-cyan">${uniqueOps.size} HC</span>
           </div>
           <div class="team-meta">
-            <span>Mở: <strong>${openCount}</strong></span>
+            <span>Dock Mở: <strong>${openCount}</strong></span>
             <span>Tắt: <strong>${offCount}</strong></span>
-            <span>Tele gán: <strong>${teamLines.length}</strong></span>
           </div>
           <div class="team-teles">
-            ${teamLines.map(l => `<span class="mini-chip" onclick="SPXApp.openTeleDrawer('${l.lineCode}')">T${l.lineCode}</span>`).join('') || '<span class="muted-note">Chưa gán Tele</span>'}
+            ${teamDocks.map(l => `<span class="mini-chip" onclick="SPXApp.openDockDrawer('${l.lineCode}')">${l.lineName}</span>`).join('') || '<span class="muted-note">Chưa gán Dock</span>'}
           </div>
           <ul class="team-staff-ul">
-            ${teamStaff.slice(0, 12).map(a => `<li>${a.opsId} – ${a.fullName || '?'} (T${a.line || '-'})</li>`).join('') || '<li>Chưa có nhân sự</li>'}
+            ${teamStaff.slice(0, 12).map(a => `<li>${a.opsId} – ${a.fullName || '?'} (${getDockNameByCode(a.line)})</li>`).join('') || '<li>Chưa có nhân sự</li>'}
           </ul>
         </div>
       `;
     }).filter(Boolean).join('');
 
     document.getElementById('rightPanelCount').textContent = `${totalUnique.size} HC`;
-    document.getElementById('teamStatsContainer').innerHTML = cardsHtml || '<div class="muted-note">Không có đội phù hợp bộ lọc.</div>';
+    document.getElementById('teamStatsContainer').innerHTML = cardsHtml || '<div class="muted-note">Không có đội phù hợp.</div>';
   }
 
-  /* ===================== DRAWER CHỈNH SỬA NHANH 1 TELE ===================== */
-  function openTeleDrawer(lineCode) {
-    state.currentTeleCode = lineCode;
+  /* ===================== DRAWER DOCK & SCAN OPS ID < 300MS ===================== */
+  function openDockDrawer(lineCode) {
+    state.currentDockCode = lineCode;
     state.lastScannedStaff = null;
     document.getElementById('scanOpsId').value = '';
-    document.getElementById('scanLookupBox').textContent = 'Nhập hoặc Scan Ops ID rồi nhấn Enter để tra cứu.';
-    document.getElementById('teleDrawerBackdrop').classList.remove('hidden');
-    document.getElementById('teleDrawer').classList.remove('hidden');
-    renderTeleDrawerContent();
+    document.getElementById('scanLookupBox').textContent = 'Nhập hoặc Scan Ops ID rồi nhấn Enter.';
+    document.getElementById('dockDrawerBackdrop').classList.remove('hidden');
+    document.getElementById('dockDrawer').classList.remove('hidden');
+    renderDockDrawerContent();
   }
 
-  function closeTeleDrawer() {
-    state.currentTeleCode = null;
-    document.getElementById('teleDrawerBackdrop').classList.add('hidden');
-    document.getElementById('teleDrawer').classList.add('hidden');
+  function closeDockDrawer() {
+    state.currentDockCode = null;
+    document.getElementById('dockDrawerBackdrop').classList.add('hidden');
+    document.getElementById('dockDrawer').classList.add('hidden');
   }
 
-  function renderTeleDrawerContent() {
-    const code = state.currentTeleCode;
-    const line = state.lines.find(l => l.lineCode === code);
-    if (!line) return;
+  function renderDockDrawerContent() {
+    const code = state.currentDockCode;
+    const dock = state.lines.find(l => l.lineCode === code);
+    if (!dock) return;
 
-    document.getElementById('drawerTitle').textContent = `Tele ${line.lineCode} · ${line.lineName}`;
-    document.getElementById('drawerSub').textContent = `${line.zone} · Định mức ${line.stdHeadcount} HC`;
+    document.getElementById('drawerTitle').textContent = dock.lineName || '(Chưa đặt tên Dock)';
+    document.getElementById('drawerSub').textContent = `${dock.zone} · Định mức ${dock.stdHeadcount} HC`;
 
-    const toggleBtn = document.getElementById('drawerToggleLineBtn');
-    const isOpen = line.status === 'Mở';
-    toggleBtn.className = `btn btn-sm admin-only ${isOpen ? 'btn-ok' : 'btn-off'}`;
+    const toggleBtn = document.getElementById('drawerToggleDockBtn');
+    const isOpen = dock.status === 'Mở';
+    toggleBtn.className = `btn btn-sm edit-only ${isOpen ? 'btn-ok' : 'btn-off'}`;
     toggleBtn.textContent = isOpen ? '● Đang MỞ (Nhấn để Tắt)' : '● Đang TẮT (Nhấn để Mở)';
 
-    document.getElementById('drawerLineTeam').value = line.team || '';
-    document.getElementById('drawerLineStd').value = line.stdHeadcount;
-    document.getElementById('drawerLineWts').value = line.wtsFmsCode || '';
-    document.getElementById('drawerLineNote').value = line.note || '';
+    document.getElementById('drawerDockTeam').value = dock.team || '';
+    document.getElementById('drawerDockStd').value = dock.stdHeadcount;
+    document.getElementById('drawerDockWts').value = dock.wtsFmsCode || '';
+    document.getElementById('drawerDockNote').value = dock.note || '';
 
-    // Đếm Ops ID trùng trên toàn sàn
     const opsFreq = {};
     state.assignments.forEach(a => { if (a.opsId) opsFreq[a.opsId] = (opsFreq[a.opsId] || 0) + 1; });
-
     const list = state.assignments.filter(a => a.line === code && a.opsId);
     document.getElementById('drawerStaffCount').textContent = list.length;
-    document.getElementById('drawerStaffWarning').classList.toggle('hidden', !(isOpen && list.length < line.stdHeadcount));
+    document.getElementById('drawerStaffWarning').classList.toggle('hidden', !(isOpen && list.length < dock.stdHeadcount));
 
-    const isAdmin = window.SPXAuth.isAdmin();
+    const editable = window.SPXAuth.canEdit();
     document.getElementById('drawerStaffList').innerHTML = list.length
       ? list.map(a => {
         const isDup = opsFreq[a.opsId] > 1;
         return `
           <div class="staff-item ${isDup ? 'dup' : ''}">
             <div class="staff-item-info">
-              <strong>${a.opsId}</strong> · ${a.fullName || 'Chưa rõ tên'} (${a.rank || '-'})
+              <strong>${a.opsId}</strong> · ${a.fullName || '?'} (${a.rank || '-'})
               ${isDup ? '<span class="badge-warn">TRÙNG OPS ID</span>' : ''}<br/>
               <span class="muted-note">${a.shift} · ${a.team} · ${a.position} ${a.taskSp ? '· ' + a.taskSp : ''}</span>
             </div>
-            ${isAdmin ? `
+            ${editable ? `
               <div class="staff-item-actions">
                 <button class="btn btn-ghost btn-sm" onclick="SPXApp.transferStaff('${a.opsId}', '${code}')">Chuyển</button>
-                <button class="btn btn-danger-outline btn-sm" onclick="SPXApp.removeStaffFromTele('${a.opsId}', '${code}')">Kết thúc</button>
+                <button class="btn btn-danger-outline btn-sm" onclick="SPXApp.removeStaffFromDock('${a.opsId}', '${code}')">Kết thúc</button>
               </div>` : ''}
           </div>`;
       }).join('')
-      : '<div class="muted-note">Chưa có nhân sự nào được bố trí tại Tele này.</div>';
+      : '<div class="muted-note">Chưa có nhân sự tại Dock này.</div>';
 
     window.SPXAuth.applyRoleUI();
   }
@@ -406,31 +371,51 @@ window.SPXApp = (() => {
     const opsId = document.getElementById('scanOpsId').value.trim();
     const box = document.getElementById('scanLookupBox');
     if (!opsId) return;
-    box.textContent = 'Đang tra cứu Ops ID trong DATA_STAFF...';
+
+    const t0 = performance.now();
+    // 1. Kiểm tra Cache cục bộ trước (< 5ms)
+    const cached = window.SPXCache.getStaff(opsId);
+    if (cached) {
+      const elapsed = Math.round(performance.now() - t0);
+      state.perf.scanMs = elapsed;
+      updatePerfBadge();
+      showScanPreview(cached, true, elapsed);
+      return;
+    }
+
+    box.textContent = 'Đang tra cứu DATA_STAFF...';
     try {
       const res = await window.SPXApi.get({ action: 'lookupStaff', opsId });
+      const elapsed = Math.round(performance.now() - t0);
+      state.perf.scanMs = elapsed;
+      updatePerfBadge();
       if (res.exists) {
-        state.lastScannedStaff = res;
-        const already = state.assignments.filter(a => a.opsId.toUpperCase() === res.opsId.toUpperCase());
-        box.innerHTML = `<strong style="color:#34d399">${res.fullName}</strong> · Rank: <strong>${res.rank}</strong>` +
-          (already.length ? ` <span class="badge-warn">Đang ở Tele ${already.map(x => x.line).join(', ')}</span>` : '');
+        window.SPXCache.putStaff(res);
+        showScanPreview(res, false, elapsed);
       } else {
         state.lastScannedStaff = null;
-        box.innerHTML = `<span style="color:#f87171">Cảnh báo: Ops ID "${opsId}" không tồn tại trong DATA_STAFF!</span>`;
+        box.innerHTML = `<span style="color:#f87171">Cảnh báo: Ops ID "${opsId}" không tồn tại trong DATA_STAFF! (${elapsed}ms)</span>`;
       }
     } catch (err) {
       box.textContent = 'Lỗi tra cứu: ' + err.message;
     }
   }
 
-  function addStaffToCurrentTele() {
-    if (!state.lastScannedStaff) {
-      return toast('Vui lòng tra cứu Ops ID hợp lệ trong DATA_STAFF trước khi bố trí.', true);
-    }
-    const code = state.currentTeleCode;
-    const dup = state.assignments.some(a => a.opsId.toUpperCase() === state.lastScannedStaff.opsId.toUpperCase());
-    if (dup) {
-      toast(`Cảnh báo: ${state.lastScannedStaff.opsId} đang xuất hiện ở vị trí khác (trùng nhân sự).`, true);
+  function showScanPreview(staff, fromCache, elapsedMs) {
+    state.lastScannedStaff = staff;
+    const box = document.getElementById('scanLookupBox');
+    const already = state.assignments.filter(a => a.opsId.toUpperCase() === staff.opsId.toUpperCase());
+    box.innerHTML =
+      `<strong style="color:#34d399">${staff.fullName}</strong> · Rank: <strong>${staff.rank}</strong> ` +
+      `<span class="muted-note">(${fromCache ? 'Cache' : 'API'}: ${elapsedMs}ms)</span>` +
+      (already.length ? ` <span class="badge-warn">Đang ở ${already.map(x => getDockNameByCode(x.line)).join(', ')}</span>` : '');
+  }
+
+  function addStaffToCurrentDock() {
+    if (!state.lastScannedStaff) return toast('Tra cứu Ops ID hợp lệ trước khi bố trí.', true);
+    const code = state.currentDockCode;
+    if (state.assignments.some(a => a.opsId.toUpperCase() === state.lastScannedStaff.opsId.toUpperCase())) {
+      toast(`Cảnh báo: ${state.lastScannedStaff.opsId} đang bị bố trí trùng!`, true);
     }
 
     state.assignments.push({
@@ -450,96 +435,130 @@ window.SPXApp = (() => {
 
     setDirty(true);
     renderFloorAndRightPanel();
-    renderTeleDrawerContent();
-    toast(`Đã thêm ${state.lastScannedStaff.opsId} vào Tele ${code} (nhấn "Lưu dữ liệu nhân viên" để ghi Database).`);
+    renderDockDrawerContent();
+    window.SPXReport.buildFromState(state);
+    document.getElementById('scanOpsId').value = '';
+    document.getElementById('scanOpsId').focus();
   }
 
   function transferStaff(opsId, fromCode) {
-    const toCode = prompt(`Điều chuyển ${opsId} từ Tele ${fromCode} sang mã Tele mới (01-40):`);
-    if (!toCode) return;
-    const norm = toCode.trim().padStart(2, '0');
+    const targetName = prompt(`Nhập tên Dock muốn chuyển ${opsId} tới (VD: Dock 2-2):`);
+    if (!targetName) return;
+    const found = state.lines.find(l => (l.lineName || '').toLowerCase() === targetName.trim().toLowerCase() || l.lineCode === targetName.trim().padStart(2, '0'));
+    if (!found) return toast(`Không tìm thấy Dock "${targetName}" trong LINE_CONFIG.`, true);
     const item = state.assignments.find(a => a.opsId === opsId && a.line === fromCode);
     if (!item) return;
-    item.line = norm;
+    item.line = found.lineCode;
     setDirty(true);
     renderFloorAndRightPanel();
-    renderTeleDrawerContent();
-    toast(`Đã điều chuyển ${opsId} sang Tele ${norm} (chưa lưu Database).`);
+    renderDockDrawerContent();
+    window.SPXReport.buildFromState(state);
   }
 
-  function removeStaffFromTele(opsId, code) {
+  function removeStaffFromDock(opsId, code) {
     state.assignments = state.assignments.filter(a => !(a.opsId === opsId && a.line === code));
     setDirty(true);
     renderFloorAndRightPanel();
-    renderTeleDrawerContent();
-    toast(`Đã kết thúc bố trí ${opsId} khỏi Tele ${code} (chưa lưu Database).`);
+    renderDockDrawerContent();
+    window.SPXReport.buildFromState(state);
   }
 
-  async function toggleCurrentTeleStatus() {
-    if (!state.online) return toast('Đang mất kết nối API, không thể ghi dữ liệu.', true);
-    const line = state.lines.find(l => l.lineCode === state.currentTeleCode);
-    if (!line) return;
-    const nextStatus = line.status === 'Mở' ? 'Tắt' : 'Mở';
-    await pushLineUpdates([{ lineCode: line.lineCode, status: nextStatus }]);
+  async function toggleCurrentDockStatus() {
+    if (!state.online) return toast('Đang mất kết nối API.', true);
+    const dock = state.lines.find(l => l.lineCode === state.currentDockCode);
+    if (!dock) return;
+    const nextStatus = dock.status === 'Mở' ? 'Tắt' : 'Mở';
+    dock.status = nextStatus; // Optimistic update, không reload cả trang
+    renderFloorAndRightPanel();
+    renderDockDrawerContent();
+    await pushDockUpdates([{ lineCode: dock.lineCode, status: nextStatus }]);
   }
 
-  async function saveCurrentLineMeta() {
-    if (!state.online) return toast('Đang mất kết nối API, không thể ghi dữ liệu.', true);
-    await pushLineUpdates([{
-      lineCode: state.currentTeleCode,
-      team: document.getElementById('drawerLineTeam').value,
-      stdHeadcount: Number(document.getElementById('drawerLineStd').value) || 0,
-      wtsFmsCode: document.getElementById('drawerLineWts').value.trim(),
-      note: document.getElementById('drawerLineNote').value.trim()
-    }]);
+  async function saveCurrentDockMeta() {
+    if (!state.online) return toast('Đang mất kết nối API.', true);
+    const update = {
+      lineCode: state.currentDockCode,
+      team: document.getElementById('drawerDockTeam').value,
+      stdHeadcount: Number(document.getElementById('drawerDockStd').value) || 0,
+      wtsFmsCode: document.getElementById('drawerDockWts').value.trim(),
+      note: document.getElementById('drawerDockNote').value.trim()
+    };
+    await pushDockUpdates([update]);
   }
 
   function confirmBulkToggle(scope, targetStatus) {
-    const label = scope === 'ALL' ? 'toàn bộ 40 Tele' : (scope === 'PHASE1' ? 'Tele Phase 1 (01–20)' : 'Tele Phase 2 (21–40)');
+    const label = scope === 'ALL' ? 'toàn bộ 40 Dock' : (scope === 'PHASE1' ? '20 Dock Phase 1' : '20 Dock Phase 2');
     openConfirmModal(
       `Xác nhận ${targetStatus} ${label}`,
-      `Bạn có chắc chắn muốn chuyển trạng thái ${label} sang "${targetStatus}" không?`,
+      `Chuyển trạng thái ${label} sang "${targetStatus}"?`,
       async () => {
-        const layout = window.SPX_CONFIG.TELE_LAYOUT;
+        const layout = window.SPX_CONFIG.DOCK_LAYOUT;
         let codes = [];
         if (scope === 'PHASE1') codes = [...layout.PHASE_1_ROW_1, ...layout.PHASE_1_ROW_2];
         else if (scope === 'PHASE2') codes = [...layout.PHASE_2_ROW_3, ...layout.PHASE_2_ROW_4];
         else codes = [...layout.PHASE_1_ROW_1, ...layout.PHASE_1_ROW_2, ...layout.PHASE_2_ROW_3, ...layout.PHASE_2_ROW_4];
-        await pushLineUpdates(codes.map(lineCode => ({ lineCode, status: targetStatus })));
+        await pushDockUpdates(codes.map(lineCode => ({ lineCode, status: targetStatus })));
       }
     );
   }
 
-  async function pushLineUpdates(updates) {
+  async function pushDockUpdates(updates) {
+    setSyncVisual('saving', '⏳ Đang lưu trạng thái Dock...');
+    const t0 = performance.now();
     try {
       const res = await window.SPXApi.post({ action: 'updateLines', lines: updates });
       if (!res.ok) throw new Error(res.error || res.message);
-      toast(`Đã cập nhật ${res.updatedCount} Tele lên Database.`);
-      await refreshAll(false);
+      state.perf.saveMs = Math.round(performance.now() - t0);
+      updatePerfBadge();
+      // Cập nhật cục bộ không reload toàn trang
+      updates.forEach(u => {
+        const target = state.lines.find(l => l.lineCode === u.lineCode);
+        if (target) Object.assign(target, u);
+      });
+      setSyncVisual('saved', `✓ Đã lưu Dock (${state.perf.saveMs}ms)`);
+      renderFloorAndRightPanel();
+      if (state.currentDockCode) renderDockDrawerContent();
+      window.SPXReport.buildFromState(state);
     } catch (err) {
-      toast('Lỗi cập nhật Tele: ' + err.message, true);
+      setSyncVisual('error', '✕ Lưu Dock thất bại');
+      toast('Lỗi lưu Dock: ' + err.message, true);
     }
   }
 
-  /* ===================== LƯU DỮ LIỆU NHÂN VIÊN & SNAPSHOT ===================== */
+  /* ===================== LƯU DỮ LIỆU NHÂN VIÊN (CHỐNG GHI TRÙNG & XUNG ĐỘT) ===================== */
   async function saveAllStaffAndSnapshot() {
-    if (!state.online) {
-      return toast('Mất kết nối API: Hệ thống chặn ghi đè để bảo vệ dữ liệu thật.', true);
-    }
+    if (!state.online) return toast('Mất kết nối API — giữ nguyên bản nháp cục bộ.', true);
+    setSyncVisual('saving', '⏳ Đang ghi lên Google Sheets...');
+    const t0 = performance.now();
+    const clientTxId = `TX-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
     try {
       const res = await window.SPXApi.post({
         action: 'saveAssignments',
         replaceAll: true,
         triggerSnapshot: true,
+        expectedRevision: state.revision,
+        clientTxId,
         items: state.assignments
       });
+
+      if (res.conflict) {
+        setSyncVisual('error', '⚠ Xung đột đồng thời');
+        toast('Cảnh báo: Có Admin khác vừa cập nhật dữ liệu trước bạn! Hệ thống đang tải bản mới nhất.', true);
+        await refreshAll(false);
+        return;
+      }
       if (!res.ok) throw new Error(res.error || res.message);
+
+      state.perf.saveMs = Math.round(performance.now() - t0);
+      updatePerfBadge();
+      if (res.revision) state.revision = res.revision;
       setDirty(false);
-      const snapStatus = res.snapshot ? res.snapshot.status : 'N/A';
-      toast(`Đã lưu ${res.savedCount} bản ghi nhân sự · Snapshot: ${snapStatus}`);
-      await refreshAll(false);
+      setSyncVisual('saved', `✓ Đã lưu Sheets (${state.perf.saveMs}ms)`);
+      toast(`Lưu thành công ${res.savedCount} bản ghi (${state.perf.saveMs}ms) · Snapshot: ${res.snapshot ? res.snapshot.status : 'OK'}`);
     } catch (err) {
-      toast('Lỗi lưu dữ liệu nhân viên: ' + err.message, true);
+      setSyncVisual('error', '✕ Lưu thất bại (đã giữ nháp)');
+      toast('Lưu thất bại — dữ liệu đang nhập vẫn được giữ an toàn: ' + err.message, true);
     }
   }
 
@@ -555,7 +574,6 @@ window.SPXApp = (() => {
       if (!d.ok) throw new Error(d.error);
       state.dashboard = d;
       renderDashboard(d);
-      window.SPXReport.buildReport(d);
     } catch (err) {
       toast('Lỗi lọc Dashboard: ' + err.message, true);
     }
@@ -570,8 +588,7 @@ window.SPXApp = (() => {
       <div class="stat-bar-row">
         <div class="stat-bar-top"><span>${k}</span><strong>${v}</strong></div>
         <div class="stat-track"><div class="stat-fill" style="width:${Math.round((v / max) * 100)}%"></div></div>
-      </div>
-    `).join('');
+      </div>`).join('');
   }
 
   function renderDashboard(d) {
@@ -587,68 +604,59 @@ window.SPXApp = (() => {
     document.getElementById('kpiUnder').textContent = under40;
     document.getElementById('kpiDup').textContent = d.kpi.duplicateCount || 0;
 
-    // Phân bổ theo Phase (tính theo 40 Tele chuẩn: 01-20 Phase 1, 21-40 Phase 2)
     const p1Hc = lines40.filter(l => Number(l.lineCode) <= 20).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
     const p2Hc = lines40.filter(l => Number(l.lineCode) >= 21).reduce((s, l) => s + (l.reportHeadcount || 0), 0);
-    renderBars('dashPhaseBox', { 'Tele Phase 1 (01–20)': p1Hc, 'Tele Phase 2 (21–40)': p2Hc });
+    renderBars('dashPhaseBox', { 'Tele Phase 1 (20 Dock)': p1Hc, 'Tele Phase 2 (20 Dock)': p2Hc });
     renderBars('dashTeamBox', d.byTeam);
     renderBars('dashShiftBox', d.byShift);
     renderBars('dashPosBox', d.byPosition);
     renderBars('dashTaskBox', d.byTaskSp);
 
-    const dupBox = document.getElementById('dashDupBox');
-    dupBox.innerHTML = (d.duplicateOps || []).length
+    document.getElementById('dashDupBox').innerHTML = (d.duplicateOps || []).length
       ? d.duplicateOps.map(x => `<span class="badge-warn">${x.opsId} (${x.occurrences} lần)</span>`).join('')
       : '<span class="muted-note">Không phát hiện Ops ID trùng.</span>';
   }
 
-  /* ===================== DATA STAFF (PHÂN TRANG 10.000+ NV) ===================== */
+  /* ===================== DATA STAFF PHÂN TRANG (10.000+ NV) ===================== */
   async function searchStaffPage(page = 1) {
     const q = document.getElementById('staffSearchQuery').value.trim();
     const rank = document.getElementById('staffRankFilter').value;
-    const tbody = document.getElementById('staffTableBody');
-
     try {
-      // Ưu tiên gọi API searchStaff phân trang (khi đã bật patch 06_AuthAndStaffApi.gs)
       const res = await window.SPXApi.get({
         action: 'searchStaff', q, rank: rank === 'Tất cả' ? '' : rank,
         page, pageSize: window.SPX_CONFIG.STAFF_PAGE_SIZE
       });
+      if (!res.ok) throw new Error(res.error || 'Lỗi truy vấn DATA_STAFF');
 
-      if (res.ok && Array.isArray(res.items)) {
-        state.staffPage = res.page || 1;
-        state.staffTotalPages = res.totalPages || 1;
-        renderStaffRows(res.items);
-        document.getElementById('staffPageInfo').textContent = `Trang ${state.staffPage} / ${state.staffTotalPages} (Tổng ${res.total} NV khớp)`;
-        document.getElementById('staffPrevBtn').disabled = state.staffPage <= 1;
-        document.getElementById('staffNextBtn').disabled = state.staffPage >= state.staffTotalPages;
-        return;
-      }
+      state.staffLoadedOnce = true;
+      state.staffPage = res.page || 1;
+      state.staffTotalPages = res.totalPages || 1;
+      window.SPXCache.putStaffBatch(res.items || []);
 
-      // Fallback sang lookupStaff của Chương 2 nếu chưa kích hoạt searchStaff
-      if (!q) {
-        tbody.innerHTML = '<tr><td colspan="7" class="muted-note">Nhập chính xác Ops ID để tra cứu (hoặc cài thêm patch searchStaff để tìm theo Họ tên & phân trang).</td></tr>';
-        return;
-      }
-      const single = await window.SPXApi.get({ action: 'lookupStaff', opsId: q });
-      renderStaffRows(single.exists ? [single] : []);
-      document.getElementById('staffPageInfo').textContent = single.exists ? '1 kết quả (Tra cứu Ops ID)' : 'Không tìm thấy';
+      document.getElementById('staffTotalBadge').textContent =
+        `Tổng kho DATA_STAFF: ${res.totalAll || res.total} nhân viên · Khớp bộ lọc: ${res.total} nhân viên`;
+
+      const editable = window.SPXAuth.canEdit();
+      document.getElementById('staffTableBody').innerHTML = (res.items || []).length
+        ? res.items.map(s => `
+          <tr>
+            <td><strong>${s.opsId}</strong></td><td>${s.fullName}</td><td>${s.rank}</td>
+            <td>${s.unit || ''}</td><td>${s.status || ''}</td><td>${s.note || ''}</td>
+            ${editable ? `<td><button class="btn btn-ghost btn-sm" onclick='SPXApp.openStaffModal(${JSON.stringify(s)})'>Sửa</button></td>` : ''}
+          </tr>`).join('')
+        : '<tr><td colspan="7" class="muted-note">Không tìm thấy nhân viên phù hợp.</td></tr>';
+
+      document.getElementById('staffPageInfo').textContent = `Trang ${state.staffPage} / ${state.staffTotalPages}`;
+      document.getElementById('staffPrevBtn').disabled = state.staffPage <= 1;
+      document.getElementById('staffNextBtn').disabled = state.staffPage >= state.staffTotalPages;
     } catch (err) {
-      toast('Lỗi tìm kiếm Data Staff: ' + err.message, true);
+      toast('Lỗi tải Data Staff: ' + err.message, true);
     }
   }
 
-  function renderStaffRows(items) {
-    const isAdmin = window.SPXAuth.isAdmin();
-    const tbody = document.getElementById('staffTableBody');
-    tbody.innerHTML = items.length
-      ? items.map(s => `
-        <tr>
-          <td><strong>${s.opsId}</strong></td><td>${s.fullName}</td><td>${s.rank}</td>
-          <td>${s.unit || ''}</td><td>${s.status || ''}</td><td>${s.note || ''}</td>
-          ${isAdmin ? `<td><button class="btn btn-ghost btn-sm" onclick='SPXApp.openStaffModal(${JSON.stringify(s)})'>Sửa</button></td>` : ''}
-        </tr>`).join('')
-      : '<tr><td colspan="7" class="muted-note">Không tìm thấy nhân viên phù hợp.</td></tr>';
+  function clearLocalStaffCache() {
+    window.SPXCache.clearStaff();
+    toast('Đã xóa cache nhân sự cục bộ.');
   }
 
   function openStaffModal(staff = null) {
@@ -660,7 +668,6 @@ window.SPXApp = (() => {
     document.getElementById('smNote').value = staff ? (staff.note || '') : '';
     document.getElementById('staffModal').classList.remove('hidden');
   }
-
   function closeStaffModal() { document.getElementById('staffModal').classList.add('hidden'); }
 
   async function submitStaffModal() {
@@ -673,19 +680,20 @@ window.SPXApp = (() => {
       status: document.getElementById('smStatus').value,
       note: document.getElementById('smNote').value.trim()
     };
-    if (!payload.opsId || !payload.fullName) return toast('Vui lòng nhập đủ Ops ID và Họ và tên.', true);
+    if (!payload.opsId || !payload.fullName) return toast('Nhập đủ Ops ID và Họ tên.', true);
     try {
       const res = await window.SPXApi.post(payload);
       if (!res.ok) throw new Error(res.error || res.message);
-      toast('Đã cập nhật DATA_STAFF thành công.');
+      window.SPXCache.putStaff(payload);
+      toast('Đã lưu nhân viên vào DATA_STAFF.');
       closeStaffModal();
       searchStaffPage(state.staffPage);
     } catch (err) {
-      toast('Lỗi lưu nhân viên (cần kích hoạt patch upsertStaff trên GAS): ' + err.message, true);
+      toast('Lỗi lưu nhân viên: ' + err.message, true);
     }
   }
 
-  /* ===================== MODAL XÁC NHẬN ===================== */
+  /* ===================== MODAL & SỰ KIỆN ===================== */
   function openConfirmModal(title, message, onOk) {
     document.getElementById('confirmTitle').textContent = title;
     document.getElementById('confirmMessage').textContent = message;
@@ -698,24 +706,52 @@ window.SPXApp = (() => {
   }
   function closeConfirmModal() { document.getElementById('confirmModal').classList.add('hidden'); }
 
-  /* ===================== KHỞI CHẠY ===================== */
-  function boot() {
-    bindEvents();
-    const defaultUrl = window.SPX_CONFIG.DEFAULT_API_URL;
-    if (defaultUrl) document.getElementById('authApiUrl').value = defaultUrl;
+  function bindEvents() {
+    document.getElementById('authForm').addEventListener('submit', handleLogin);
+    document.getElementById('btnLogout').addEventListener('click', handleLogout);
+    document.getElementById('btnRefreshAll').addEventListener('click', () => refreshAll(true));
+    document.getElementById('btnSaveAllStaff').addEventListener('click', saveAllStaffAndSnapshot);
 
-    const sess = window.SPXAuth.getSession();
-    if (sess && sess.apiUrl && sess.user) {
-      enterApp();
-    }
+    const gfxSel = document.getElementById('gfxModeSelect');
+    const savedGfx = localStorage.getItem('spx_v21_gfx_mode') || 'full';
+    gfxSel.value = savedGfx;
+    window.SPXConveyor.setGraphicsMode(savedGfx);
+    gfxSel.addEventListener('change', e => window.SPXConveyor.setGraphicsMode(e.target.value));
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn, .view-panel').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+        const view = btn.dataset.view;
+        document.getElementById('view-' + view).classList.add('active');
+        if (view === 'staff' && !state.staffLoadedOnce) searchStaffPage(1);
+        if (view === 'report') window.SPXReport.refreshReport();
+        if (view === 'accounts') { window.SPXAdmin.loadAccounts(); window.SPXAdmin.loadAuditLog(); }
+      });
+    });
+
+    document.getElementById('floorSearch').addEventListener('input', e => { state.floorSearch = e.target.value.trim(); renderFloorAndRightPanel(); });
+    document.getElementById('floorShiftFilter').addEventListener('change', renderFloorAndRightPanel);
+    document.getElementById('floorTeamFilter').addEventListener('change', renderFloorAndRightPanel);
+    document.getElementById('teamPanelSearch').addEventListener('input', renderRightTeamPanel);
+    document.getElementById('scanOpsId').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); lookupDrawerOpsId(); } });
+    document.getElementById('staffSearchQuery').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchStaffPage(1); } });
+    document.getElementById('staffPrevBtn').addEventListener('click', () => searchStaffPage(state.staffPage - 1));
+    document.getElementById('staffNextBtn').addEventListener('click', () => searchStaffPage(state.staffPage + 1));
+
+    window.SPXConveyor.bindVisibilityOptimization();
   }
 
-  document.addEventListener('DOMContentLoaded', boot);
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    if (window.SPXAuth.getSession()) enterApp();
+  });
 
   return {
-    toast, refreshAll, loadDashboard, openTeleDrawer, closeTeleDrawer,
-    lookupDrawerOpsId, addStaffToCurrentTele, transferStaff, removeStaffFromTele,
-    toggleCurrentTeleStatus, saveCurrentLineMeta, confirmBulkToggle,
-    searchStaffPage, openStaffModal, closeStaffModal, submitStaffModal, closeConfirmModal
+    getState, getDockNameByCode, toast, refreshAll, loadDashboard,
+    openDockDrawer, closeDockDrawer, lookupDrawerOpsId, addStaffToCurrentDock,
+    transferStaff, removeStaffFromDock, toggleCurrentDockStatus, saveCurrentDockMeta,
+    confirmBulkToggle, searchStaffPage, clearLocalStaffCache, openStaffModal, closeStaffModal,
+    submitStaffModal, closeConfirmModal
   };
 })();
